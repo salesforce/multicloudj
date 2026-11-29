@@ -4,6 +4,7 @@ import com.aliyuncs.AcsRequest;
 import com.aliyuncs.DefaultAcsClient;
 import com.aliyuncs.IAcsClient;
 import com.aliyuncs.auth.AlibabaCloudCredentialsProvider;
+import com.aliyuncs.auth.AnonymousCredentials;
 import com.aliyuncs.auth.BasicSessionCredentials;
 import com.aliyuncs.auth.DefaultCredentialsProvider;
 import com.aliyuncs.exceptions.ClientException;
@@ -40,6 +41,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +55,7 @@ public class AliSts extends AbstractSts {
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   private IAcsClient stsClient;
+  private IAcsClient oidcClient;
 
   private static final int DEFAULT_MAX_ATTEMPTS = 3;
 
@@ -94,6 +97,8 @@ public class AliSts extends AbstractSts {
     // per request across system properties, env vars (long-term AK/SK), OIDC/RRSA (re-reads the
     // token file), profile file, and ECS instance RAM role.
     this.stsClient = new DefaultAcsClient(clientProfile, buildCredentialsProvider());
+    // Federation authenticates with the supplied identity token, without ambient access keys.
+    this.oidcClient = new DefaultAcsClient(clientProfile, () -> new AnonymousCredentials());
     this.retryPolicy = retryConfig != null ? toRetryPolicy(retryConfig) : null;
     this.attemptTimeoutMillis = toAttemptTimeoutMillis(retryConfig);
   }
@@ -102,6 +107,7 @@ public class AliSts extends AbstractSts {
     super(builder);
     RetryConfig retryConfig = builder.getRetryConfig();
     this.stsClient = stsClient;
+    this.oidcClient = stsClient;
     this.retryPolicy = retryConfig != null ? toRetryPolicy(retryConfig) : null;
     this.attemptTimeoutMillis = toAttemptTimeoutMillis(retryConfig);
   }
@@ -522,7 +528,7 @@ public class AliSts extends AbstractSts {
               + "the " + OIDC_PROVIDER_ARN_ENV + " environment variable");
     }
 
-    AssumeRoleWithOIDCRequest oidcRequest = new AssumeRoleWithOIDCRequest();
+    AssumeRoleWithOIDCRequest oidcRequest = new BodyOidcRequest();
     oidcRequest.setRoleArn(request.getRole());
     oidcRequest.setOIDCProviderArn(providerArn);
     oidcRequest.setOIDCToken(request.getWebIdentityToken());
@@ -533,7 +539,7 @@ public class AliSts extends AbstractSts {
 
     applyRetryConfig(oidcRequest);
     try {
-      AssumeRoleWithOIDCResponse response = stsClient.getAcsResponse(oidcRequest);
+      AssumeRoleWithOIDCResponse response = oidcClient.getAcsResponse(oidcRequest);
       AssumeRoleWithOIDCResponse.Credentials credentials = response.getCredentials();
       return new StsCredentials(
           credentials.getAccessKeyId(),
@@ -542,6 +548,23 @@ public class AliSts extends AbstractSts {
           parseExpiration(credentials.getExpiration()));
     } catch (ClientException e) {
       throw mapException(e);
+    }
+  }
+
+  /** Keeps identity tokens out of URLs even though the generated SDK setter uses the query. */
+  static final class BodyOidcRequest extends AssumeRoleWithOIDCRequest {
+    @Override
+    public Map<String, String> getSysQueryParameters() {
+      Map<String, String> query = new HashMap<>(super.getSysQueryParameters());
+      query.remove("OIDCToken");
+      return query;
+    }
+
+    @Override
+    public Map<String, String> getSysBodyParameters() {
+      Map<String, String> body = new HashMap<>(super.getSysBodyParameters());
+      body.put("OIDCToken", getOIDCToken());
+      return body;
     }
   }
 
