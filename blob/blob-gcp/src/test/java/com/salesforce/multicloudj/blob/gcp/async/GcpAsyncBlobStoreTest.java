@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -18,11 +20,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.api.client.http.HttpHeaders;
+import com.google.api.client.http.HttpResponseException;
 import com.google.api.gax.paging.Page;
 import com.google.cloud.storage.Blob;
 import com.google.cloud.storage.MultipartUploadClient;
 import com.google.cloud.storage.Storage;
+import com.google.cloud.storage.StorageException;
 import com.google.cloud.storage.transfermanager.TransferManager;
+import com.salesforce.multicloudj.blob.async.client.AsyncBucketClient;
 import com.salesforce.multicloudj.blob.driver.AbstractBlobStore;
 import com.salesforce.multicloudj.blob.driver.BlobIdentifier;
 import com.salesforce.multicloudj.blob.driver.BlobInfo;
@@ -51,6 +57,7 @@ import com.salesforce.multicloudj.blob.driver.UploadResponse;
 import com.salesforce.multicloudj.blob.gcp.GcpBlobStore;
 import com.salesforce.multicloudj.blob.gcp.GcpTransformer;
 import com.salesforce.multicloudj.blob.gcp.GcpTransformerSupplier;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.GcpConstants;
@@ -1056,5 +1063,40 @@ class GcpAsyncBlobStoreTest {
     assertEquals(
         1,
         CompletableFuture.supplyAsync(() -> 1, ForkJoinPool.commonPool()).get(5, TimeUnit.SECONDS));
+  }
+
+  @Test
+  void testAsyncBucketClientMapsGcpFailureAsTheSyncStoreDoes() {
+    MultipartUpload mpu =
+        MultipartUpload.builder().bucket(TEST_BUCKET).key(TEST_KEY).id("upload-id").build();
+    MultipartPart part = new MultipartPart(1, new byte[] {1});
+    HttpResponseException unavailable =
+        new HttpResponseException.Builder(503, "Service Unavailable", new HttpHeaders()).build();
+    HttpResponseException missing =
+        new HttpResponseException.Builder(404, "Not Found", new HttpHeaders()).build();
+    GcpBlobStore syncStore = mock(GcpBlobStore.class);
+    doThrow(new StorageException(0, "503 Service Unavailable", unavailable))
+        .doThrow(new StorageException(0, "404 Not Found", missing))
+        .when(syncStore)
+        .uploadMultipartPart(mpu, part);
+    doCallRealMethod().when(syncStore).mapException(any());
+    AsyncBucketClient client =
+        new AsyncBucketClient(
+            new GcpAsyncBlobStore(
+                syncStore, executorService, mockStorage, mockTransformerSupplier)) {};
+
+    ExecutionException transientFailure =
+        assertThrows(ExecutionException.class, () -> client.uploadMultipartPart(mpu, part).get());
+    ExecutionException notFound =
+        assertThrows(ExecutionException.class, () -> client.uploadMultipartPart(mpu, part).get());
+
+    SubstrateSdkException transientMapped =
+        assertInstanceOf(UnknownException.class, transientFailure.getCause());
+    assertTrue(transientMapped.isRetryable());
+    assertSame(unavailable, transientMapped.getCause());
+    SubstrateSdkException notFoundMapped =
+        assertInstanceOf(ResourceNotFoundException.class, notFound.getCause());
+    assertFalse(notFoundMapped.isRetryable());
+    assertSame(missing, notFoundMapped.getCause());
   }
 }

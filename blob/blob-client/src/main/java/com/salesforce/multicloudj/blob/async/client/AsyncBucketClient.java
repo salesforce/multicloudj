@@ -97,7 +97,7 @@ public class AsyncBucketClient implements AutoCloseable {
     if (failure instanceof BatchOperationException) {
       throw (BatchOperationException) failure;
     }
-    return handleException(failure);
+    throw blobStore.mapException(failure);
   }
 
   private <T> T handleUploadException(UploadRequest request, Throwable ex) {
