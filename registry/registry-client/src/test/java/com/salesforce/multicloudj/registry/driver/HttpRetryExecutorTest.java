@@ -103,7 +103,7 @@ class HttpRetryExecutorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {429, 500, 502, 503, 504})
+  @ValueSource(ints = {408, 429, 500, 502, 503, 504})
   void testRetryableStatus_RetriesUntilSuccess(int statusCode) throws Exception {
     CloseableHttpResponse failure = response(statusCode);
     CloseableHttpResponse ok = response(HttpStatus.SC_OK);

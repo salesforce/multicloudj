@@ -24,9 +24,9 @@ import org.apache.http.impl.client.HttpClientBuilder;
 /**
  * Executes registry HTTP requests with the retry behavior described by a {@link RetryConfig}.
  *
- * <p>Transient I/O failures and HTTP 429, 500, 502, 503 and 504 responses are retried. When the
- * retries run out, the last response is returned (or the last {@link IOException} is thrown) so
- * the caller maps it the same way as a request that was never retried. Only obtaining the
+ * <p>Transient I/O failures and HTTP 408, 429, 500, 502, 503 and 504 responses are retried. When
+ * the retries run out, the last response is returned (or the last {@link IOException} is thrown)
+ * so the caller maps it the same way as a request that was never retried. Only obtaining the
  * response is retried; a failure while the caller reads a returned body stream is not.
  *
  * <p>Exponential delays get equal jitter (between half and all of the computed delay) so clients
@@ -40,6 +40,7 @@ class HttpRetryExecutor {
 
   private static final Set<Integer> RETRYABLE_STATUS_CODES =
       Set.of(
+          HttpStatus.SC_REQUEST_TIMEOUT,
           HttpStatus.SC_TOO_MANY_REQUESTS,
           HttpStatus.SC_INTERNAL_SERVER_ERROR,
           HttpStatus.SC_BAD_GATEWAY,
