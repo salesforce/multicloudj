@@ -79,30 +79,29 @@ public class AsyncBucketClient implements AutoCloseable {
   }
 
   protected <T> T handleException(Throwable ex) {
-    throw blobStore.mapException(ex);
+    throw blobStore.mapException(unwrapCompletion(ex));
+  }
+
+  // Async drivers complete futures exceptionally with CompletionException wrapping the native
+  // failure, which mapException must see to classify it.
+  private static Throwable unwrapCompletion(Throwable ex) {
+    Throwable failure = ex;
+    while (failure instanceof CompletionException && failure.getCause() != null) {
+      failure = failure.getCause();
+    }
+    return failure;
   }
 
   private <T> T handleBatchDeleteException(Throwable ex) {
-    Throwable failure = ex;
-    while (failure instanceof CompletionException && failure.getCause() != null) {
-      failure = failure.getCause();
-    }
+    Throwable failure = unwrapCompletion(ex);
     if (failure instanceof BatchOperationException) {
       throw (BatchOperationException) failure;
     }
-    return handleException(ex);
+    return handleException(failure);
   }
 
   private <T> T handleUploadException(UploadRequest request, Throwable ex) {
-    if (!request.isCreateIfAbsent()) {
-      return handleException(ex);
-    }
-
-    Throwable failure = ex;
-    while (failure instanceof CompletionException && failure.getCause() != null) {
-      failure = failure.getCause();
-    }
-    throw mapUploadException(request, failure);
+    throw mapUploadException(request, unwrapCompletion(ex));
   }
 
   private SubstrateSdkException mapUploadException(UploadRequest request, Throwable t) {

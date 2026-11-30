@@ -1633,20 +1633,13 @@ public class GcpBlobStore extends AbstractBlobStore {
 
   @Override
   public SubstrateSdkException mapException(Throwable t) {
-    // google-http-client surfaces non-2xx responses as HttpResponseException, wrapped either in a
-    // generic SubstrateSdkException or, by the XML multipart upload API, in a StorageException with
-    // code 0 that loses the status. Those are classified by the response status, with retryability
-    // decided by google-cloud-storage itself; specific subtypes are already classified.
     HttpResponseException httpResponseException =
         ExceptionUtils.throwableOfType(t, HttpResponseException.class);
-    if (httpResponseException != null
-        && (t.getClass() == SubstrateSdkException.class
-            || (t instanceof StorageException && ((StorageException) t).getCode() == 0))) {
-      StorageException responseError = new StorageException(httpResponseException);
+    if (httpResponseException != null && hidesResponseStatus(t)) {
       return ExceptionHandler.build(
-          CommonErrorCodeMapping.getException(responseError.getCode()),
+          CommonErrorCodeMapping.getException(httpResponseException.getStatusCode()),
           httpResponseException,
-          responseError.isRetryable());
+          GcpRetryClassifier.classify(httpResponseException));
     }
     Class<? extends SubstrateSdkException> exceptionClass;
     if (t instanceof ApiException) {
@@ -1659,6 +1652,14 @@ public class GcpBlobStore extends AbstractBlobStore {
       exceptionClass = UnknownException.class;
     }
     return ExceptionHandler.build(exceptionClass, t, GcpRetryClassifier.classify(t));
+  }
+
+  // google-http-client surfaces non-2xx responses as HttpResponseException, wrapped either in a
+  // generic SubstrateSdkException or, by the XML multipart upload API, in a StorageException with
+  // code 0 that drops the status, so the wrapped response is the only reliable signal.
+  private static boolean hidesResponseStatus(Throwable t) {
+    return t.getClass() == SubstrateSdkException.class
+        || (t instanceof StorageException && ((StorageException) t).getCode() == 0);
   }
 
   /** Closes the underlying GCP Storage clients and releases any resources. */
