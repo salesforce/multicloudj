@@ -1,15 +1,25 @@
 {
-  "id" : "2193103c-f659-4dd6-80a6-7221d15c9e2b",
+  "id" : "38340562-6548-4802-b5f2-1750bff7158a",
   "name" : "GcpBlobStoreIT_testBulkDelete-GET-48",
   "request" : {
-    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-bulk-delete_nonexisting",
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
     "method" : "GET",
     "headers" : {
       "X-Query-Param-Count" : {
-        "equalTo" : "1"
+        "equalTo" : "3"
       }
     },
     "queryParameters" : {
+      "maxResults" : {
+        "hasExactly" : [ {
+          "equalTo" : "1"
+        } ]
+      },
+      "prefix" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/blob-for-bulk-delete_nonexisting"
+        } ]
+      },
       "projection" : {
         "hasExactly" : [ {
           "equalTo" : "full"
@@ -18,22 +28,21 @@
     }
   },
   "response" : {
-    "status" : 404,
-    "body" : "{\n  \"error\": {\n    \"code\": 404,\n    \"message\": \"No such object: substrate-sdk-gcp-poc1-test-bucket/conformance-tests/blob-for-bulk-delete_nonexisting\",\n    \"errors\": [\n      {\n        \"message\": \"No such object: substrate-sdk-gcp-poc1-test-bucket/conformance-tests/blob-for-bulk-delete_nonexisting\",\n        \"domain\": \"global\",\n        \"reason\": \"notFound\"\n      }\n    ]\n  }\n}\n",
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#objects\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
-      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg3qEk28vZc4O0TmksoNNMLuA6L81ZukOgM5cqZ-0bW0MDsdY_F7QO6df1hY-eufk1ui49WszYSwHoHx",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "X-GUploader-UploadID" : "AFy3sg1ye0esh6EGDYvwozHzg4Vc6BFJR3jiv_fkzdQ2ZpH5y39WNqUQwFx_AQj0REsWpfkNuwFhVLA",
       "Vary" : [ "Origin", "X-Origin" ],
-      "Pragma" : "no-cache",
-      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a1b2ea5f04",
-      "Date" : "Fri, 06 Nov 2026 22:11:06 GMT",
+      "Expires" : "Mon, 30 Nov 2026 07:12:18 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a22b4c1d88",
+      "Date" : "Mon, 30 Nov 2026 07:12:18 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "2193103c-f659-4dd6-80a6-7221d15c9e2b",
+  "uuid" : "38340562-6548-4802-b5f2-1750bff7158a",
   "persistent" : true,
-  "insertionIndex" : 1530
+  "insertionIndex" : 1440
 }

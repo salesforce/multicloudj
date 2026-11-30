@@ -1,5 +1,5 @@
 {
-  "id" : "530d0f15-6c64-4951-a239-d7e6d9db8a3d",
+  "id" : "14bbd82b-ad71-4c83-856e-b8050e39d1cf",
   "name" : "GcpBlobStoreIT_testBulkDelete-PUT-21",
   "request" : {
     "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
@@ -22,7 +22,7 @@
       },
       "upload_id" : {
         "hasExactly" : [ {
-          "equalTo" : "AFy3sg0vcdnyL9EK1yUHTEkuDbG3vJEdweHeflP5-nfFznnH81ovf5NuR6ejw74BWMNkj6VOWnxMsD3ZoD-zL-lQz19bo-eHBsKAHX8mQqtcmw"
+          "equalTo" : "AFy3sg274l44reYCDDmd8fOTQWH0sWlbexcq5jh1NepW6w-zR6IpRf992eBe_9B_EeQnnI_RdVHPeLE9CKdEXzWKhSLTP6qtxSx-eAWV0FTVIg"
         } ]
       }
     },
@@ -33,22 +33,22 @@
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/blob-for-bulk-delete_happy8/1794003075179494\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-bulk-delete_happy8\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-bulk-delete_happy8?generation=1794003075179494&alt=media\",\n  \"name\": \"conformance-tests/blob-for-bulk-delete_happy8\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1794003075179494\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"66\",\n  \"md5Hash\": \"7AmwNq9610rjFxdC12kbYQ==\",\n  \"crc32c\": \"CD9jfA==\",\n  \"etag\": \"CObHlqCu9JcDEAE=\",\n  \"timeCreated\": \"2026-11-06T22:11:15.234Z\",\n  \"updated\": \"2026-11-06T22:11:15.234Z\",\n  \"timeStorageClassUpdated\": \"2026-11-06T22:11:15.234Z\",\n  \"timeFinalized\": \"2026-11-06T22:11:15.234Z\"\n}\n",
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/blob-for-bulk-delete_happy8/1796022754964476\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-bulk-delete_happy8\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-bulk-delete_happy8?generation=1796022754964476&alt=media\",\n  \"name\": \"conformance-tests/blob-for-bulk-delete_happy8\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796022754964476\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"66\",\n  \"md5Hash\": \"7AmwNq9610rjFxdC12kbYQ==\",\n  \"crc32c\": \"CD9jfA==\",\n  \"etag\": \"CPznxZKSr5gDEAE=\",\n  \"timeCreated\": \"2026-11-30T07:12:35.041Z\",\n  \"updated\": \"2026-11-30T07:12:35.041Z\",\n  \"timeStorageClassUpdated\": \"2026-11-30T07:12:35.041Z\",\n  \"timeFinalized\": \"2026-11-30T07:12:35.041Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "CObHlqCu9JcDEAE=",
-      "X-GUploader-UploadID" : "AFy3sg0vcdnyL9EK1yUHTEkuDbG3vJEdweHeflP5-nfFznnH81ovf5NuR6ejw74BWMNkj6VOWnxMsD3ZoD-zL-lQz19bo-eHBsKAHX8mQqtcmw",
+      "ETag" : "CPznxZKSr5gDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg274l44reYCDDmd8fOTQWH0sWlbexcq5jh1NepW6w-zR6IpRf992eBe_9B_EeQnnI_RdVHPeLE9CKdEXzWKhSLTP6qtxSx-eAWV0FTVIg",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a1b2ea80b5",
-      "Date" : "Fri, 06 Nov 2026 22:11:15 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a22b4c5f03",
+      "Date" : "Mon, 30 Nov 2026 07:12:35 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "530d0f15-6c64-4951-a239-d7e6d9db8a3d",
+  "uuid" : "14bbd82b-ad71-4c83-856e-b8050e39d1cf",
   "persistent" : true,
-  "insertionIndex" : 1503
+  "insertionIndex" : 1413
 }

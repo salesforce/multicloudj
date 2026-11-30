@@ -1,0 +1,48 @@
+{
+  "id" : "dc8d5066-d8f9-41dc-a139-c4a266dfb3b1",
+  "name" : "GcpBlobStoreIT_testBulkDelete-GET-14",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "maxResults" : {
+        "hasExactly" : [ {
+          "equalTo" : "1"
+        } ]
+      },
+      "prefix" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/blob-for-bulk-delete_happy1"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#objects\"\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "X-GUploader-UploadID" : "AFy3sg10KotxRR_9WwDVoic4PUy9pGZX-ftJMNjol-6MeKGNK8Orai4CNfq5s12n0xF156Y",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Mon, 30 Nov 2026 07:12:39 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a22b4c6ec2",
+      "Date" : "Mon, 30 Nov 2026 07:12:39 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "dc8d5066-d8f9-41dc-a139-c4a266dfb3b1",
+  "persistent" : true,
+  "insertionIndex" : 1406
+}

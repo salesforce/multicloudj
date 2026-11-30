@@ -1,0 +1,52 @@
+{
+  "id" : "c383eba5-4871-4f72-a292-6208d0e8eec8",
+  "name" : "GcpBlobStoreIT_testNonexistentBucket-GET-11",
+  "request" : {
+    "urlPath" : "/storage/v1/b/java-bucket-does-not-exist/o",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "maxResults" : {
+        "hasExactly" : [ {
+          "equalTo" : "1"
+        } ]
+      },
+      "prefix" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/blob-for-failing/testNonexistentBucket"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 404,
+    "body" : "{\n  \"error\": {\n    \"code\": 404,\n    \"message\": \"The specified bucket does not exist.\",\n    \"errors\": [\n      {\n        \"message\": \"The specified bucket does not exist.\",\n        \"domain\": \"global\",\n        \"reason\": \"notFound\"\n      }\n    ]\n  }\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg0aeB9szWYsv0s3VG33v9wnJCHhUbVctBojNkjlaXj7RQec3hdVOI7w8CaeC6bOCPt2",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a22b4cb6ff",
+      "Date" : "Mon, 30 Nov 2026 07:12:57 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "c383eba5-4871-4f72-a292-6208d0e8eec8",
+  "persistent" : true,
+  "scenarioName" : "scenario-2-storage-v1-b-java-bucket-does-not-exist-o",
+  "requiredScenarioState" : "Started",
+  "newScenarioState" : "scenario-2-storage-v1-b-java-bucket-does-not-exist-o-2",
+  "insertionIndex" : 1471
+}

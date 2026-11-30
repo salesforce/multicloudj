@@ -1,5 +1,5 @@
 {
-  "id" : "47a416b7-8714-4605-a21f-ee8696255847",
+  "id" : "a18f54e5-512c-4d2a-9d21-5d587612deaf",
   "name" : "GcpBlobStoreIT_testBulkDelete-POST-49",
   "request" : {
     "url" : "/batch/storage/v1",
@@ -10,23 +10,23 @@
   },
   "response" : {
     "status" : 200,
-    "base64Body" : "LS1iYXRjaF9YN21NVy1idDJ1ZVBsWGY3LVZmSEFhellsTU83NlJWYQ0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9odHRwDQpDb250ZW50LUlEOiByZXNwb25zZS0xDQoNCkhUVFAvMS4xIDQwNCBOb3QgRm91bmQNCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vanNvbjsgY2hhcnNldD1VVEYtOA0KRGF0ZTogRnJpLCAwNiBOb3YgMjAyNiAyMjoxMTowNiBHTVQNCkNhY2hlLUNvbnRyb2w6IG5vLWNhY2hlLCBuby1zdG9yZSwgbWF4LWFnZT0wLCBtdXN0LXJldmFsaWRhdGUNCkV4cGlyZXM6IE1vbiwgMDEgSmFuIDE5OTAgMDA6MDA6MDAgR01UDQpDb250ZW50LUxlbmd0aDogMzc3DQoNCnsKICAiZXJyb3IiOiB7CiAgICAiY29kZSI6IDQwNCwKICAgICJtZXNzYWdlIjogIk5vIHN1Y2ggb2JqZWN0OiBzdWJzdHJhdGUtc2RrLWdjcC1wb2MxLXRlc3QtYnVja2V0L2NvbmZvcm1hbmNlLXRlc3RzL2Jsb2ItZm9yLWJ1bGstZGVsZXRlX25vbmV4aXN0aW5nIiwKICAgICJlcnJvcnMiOiBbCiAgICAgIHsKICAgICAgICAibWVzc2FnZSI6ICJObyBzdWNoIG9iamVjdDogc3Vic3RyYXRlLXNkay1nY3AtcG9jMS10ZXN0LWJ1Y2tldC9jb25mb3JtYW5jZS10ZXN0cy9ibG9iLWZvci1idWxrLWRlbGV0ZV9ub25leGlzdGluZyIsCiAgICAgICAgImRvbWFpbiI6ICJnbG9iYWwiLAogICAgICAgICJyZWFzb24iOiAibm90Rm91bmQiCiAgICAgIH0KICAgIF0KICB9Cn0KDQotLWJhdGNoX1g3bU1XLWJ0MnVlUGxYZjctVmZIQWF6WWxNTzc2UlZhLS0NCg==",
+    "base64Body" : "LS1iYXRjaF9MYkd3V3lSRTE3THpzLUJBZndvMmsyeVMtbkR5R1dkcw0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9odHRwDQpDb250ZW50LUlEOiByZXNwb25zZS0xDQoNCkhUVFAvMS4xIDQwNCBOb3QgRm91bmQNCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vanNvbjsgY2hhcnNldD1VVEYtOA0KRGF0ZTogTW9uLCAzMCBOb3YgMjAyNiAwNzoxMjoxOCBHTVQNCkNhY2hlLUNvbnRyb2w6IG5vLWNhY2hlLCBuby1zdG9yZSwgbWF4LWFnZT0wLCBtdXN0LXJldmFsaWRhdGUNCkV4cGlyZXM6IE1vbiwgMDEgSmFuIDE5OTAgMDA6MDA6MDAgR01UDQpDb250ZW50LUxlbmd0aDogMzc3DQoNCnsKICAiZXJyb3IiOiB7CiAgICAiY29kZSI6IDQwNCwKICAgICJtZXNzYWdlIjogIk5vIHN1Y2ggb2JqZWN0OiBzdWJzdHJhdGUtc2RrLWdjcC1wb2MxLXRlc3QtYnVja2V0L2NvbmZvcm1hbmNlLXRlc3RzL2Jsb2ItZm9yLWJ1bGstZGVsZXRlX25vbmV4aXN0aW5nIiwKICAgICJlcnJvcnMiOiBbCiAgICAgIHsKICAgICAgICAibWVzc2FnZSI6ICJObyBzdWNoIG9iamVjdDogc3Vic3RyYXRlLXNkay1nY3AtcG9jMS10ZXN0LWJ1Y2tldC9jb25mb3JtYW5jZS10ZXN0cy9ibG9iLWZvci1idWxrLWRlbGV0ZV9ub25leGlzdGluZyIsCiAgICAgICAgImRvbWFpbiI6ICJnbG9iYWwiLAogICAgICAgICJyZWFzb24iOiAibm90Rm91bmQiCiAgICAgIH0KICAgIF0KICB9Cn0KDQotLWJhdGNoX0xiR3dXeVJFMTdMenMtQkFmd28yazJ5Uy1uRHlHV2RzLS0NCg==",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "Upload Server",
       "X-Content-Type-Options" : "nosniff",
       "Pragma" : "no-cache",
-      "Date" : "Fri, 06 Nov 2026 22:11:06 GMT",
+      "Date" : "Mon, 30 Nov 2026 07:12:17 GMT",
       "X-Frame-Options" : "SAMEORIGIN",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg11SVSdkkwfdt_x9hfjT44GtJg6xbEfOegBUUJCzOmyJ0WhwM1W_rUhf6RnfbR_FERFE4z0wpQ",
+      "X-GUploader-UploadID" : "AFy3sg0XEu4TR6m_Uw9RJ8soRrltt6kHHYD6m7zyhiBsrWvw9DzDtpc8LHkuNh15D69clON5EqGo",
       "Vary" : [ "Origin", "X-Origin" ],
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
       "X-XSS-Protection" : "1; mode=block",
-      "Content-Type" : "multipart/mixed; boundary=batch_X7mMW-bt2uePlXf7-VfHAazYlMO76RVa"
+      "Content-Type" : "multipart/mixed; boundary=batch_LbGwWyRE17Lzs-BAfwo2k2yS-nDyGWds"
     }
   },
-  "uuid" : "47a416b7-8714-4605-a21f-ee8696255847",
+  "uuid" : "a18f54e5-512c-4d2a-9d21-5d587612deaf",
   "persistent" : true,
-  "insertionIndex" : 1531
+  "insertionIndex" : 1441
 }

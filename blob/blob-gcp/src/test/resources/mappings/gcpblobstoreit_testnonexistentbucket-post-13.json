@@ -1,0 +1,49 @@
+{
+  "id" : "83689818-b069-4f9b-88da-3c25da394dd1",
+  "name" : "GcpBlobStoreIT_testNonexistentBucket-POST-13",
+  "request" : {
+    "urlPath" : "/upload/storage/v1/b/java-bucket-does-not-exist/o",
+    "method" : "POST",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "name" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/blob-for-failing/testNonexistentBucket"
+        } ]
+      },
+      "uploadType" : {
+        "hasExactly" : [ {
+          "equalTo" : "resumable"
+        } ]
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\"bucket\":\"java-bucket-does-not-exist\",\"metadata\":{},\"name\":\"conformance-tests/blob-for-failing/testNonexistentBucket\"}",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : false
+    } ]
+  },
+  "response" : {
+    "status" : 404,
+    "body" : "{\n  \"error\": {\n    \"code\": 404,\n    \"message\": \"The specified bucket does not exist.\",\n    \"errors\": [\n      {\n        \"message\": \"The specified bucket does not exist.\",\n        \"domain\": \"global\",\n        \"reason\": \"notFound\"\n      }\n    ]\n  }\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg2Pf_q5A61v8WXF7fJFhIdAIfFAwlOg1HPV7SfvIbRL6JbO4_hr2RG5dngtUIP7-bYl0bPP8YM2vg_Cuhtn7ampp2ytsUkkhBL1WUv9k6g",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a22b4cb18a",
+      "Date" : "Mon, 30 Nov 2026 07:12:56 GMT",
+      "Content-Type" : "text/html; charset=UTF-8"
+    }
+  },
+  "uuid" : "83689818-b069-4f9b-88da-3c25da394dd1",
+  "persistent" : true,
+  "insertionIndex" : 1473
+}

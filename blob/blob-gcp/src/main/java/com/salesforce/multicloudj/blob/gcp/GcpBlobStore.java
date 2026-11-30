@@ -500,8 +500,11 @@ public class GcpBlobStore extends AbstractBlobStore {
 
   @Override
   protected void doDelete(String key, String versionId) {
-    validateBucketExists(key);
-    storage.delete(transformer.toBlobId(bucket, key, versionId));
+    // GCS returns false for both a missing object and a missing bucket, so the bucket is probed
+    // only on that path to keep the common case to a single request.
+    if (!storage.delete(transformer.toBlobId(bucket, key, versionId))) {
+      validateBucketExists(key);
+    }
   }
 
   @Override
@@ -509,14 +512,18 @@ public class GcpBlobStore extends AbstractBlobStore {
     if (objects.isEmpty()) {
       return;
     }
-    // Probe with a key from the batch, not the bucket root: prefix-scoped credentials can list
-    // only under their allowed prefix, and every key the caller deletes is inside that scope.
-    validateBucketExists(objects.iterator().next().getKey());
     List<BlobId> blobIds =
         objects.stream()
             .map(obj -> transformer.toBlobId(bucket, obj.getKey(), obj.getVersionId()))
             .collect(Collectors.toList());
-    List<ItemFailure> failures = deleteBatch(blobIds);
+    List<BlobId> absent = new ArrayList<>();
+    List<ItemFailure> failures = deleteBatch(blobIds, absent);
+    // A missing bucket makes every item report false, so probe only when something was absent.
+    // The probe uses a key from the batch, not the bucket root: prefix-scoped credentials can
+    // list only under their allowed prefix, and every key the caller deletes is inside that scope.
+    if (!absent.isEmpty()) {
+      validateBucketExists(objects.iterator().next().getKey());
+    }
     if (!failures.isEmpty()) {
       throw new BatchOperationException(failures);
     }
@@ -529,8 +536,10 @@ public class GcpBlobStore extends AbstractBlobStore {
    * <p>Batch delete is a JSON-API feature with no gRPC equivalent, so it runs on the HTTP client.
    * The client splits the batch into multiple HTTP requests when it exceeds the per-request call
    * limit.
+   *
+   * @param absent if non-null, receives the blobs the batch reported as not existing
    */
-  private List<ItemFailure> deleteBatch(List<BlobId> blobIds) {
+  private List<ItemFailure> deleteBatch(List<BlobId> blobIds, List<BlobId> absent) {
     List<ItemFailure> failures = new ArrayList<>();
     if (blobIds.isEmpty()) {
       return failures;
@@ -542,7 +551,11 @@ public class GcpBlobStore extends AbstractBlobStore {
           .notify(
               new BatchResult.Callback<Boolean, StorageException>() {
                 @Override
-                public void success(Boolean deleted) {}
+                public void success(Boolean deleted) {
+                  if (absent != null && !Boolean.TRUE.equals(deleted)) {
+                    absent.add(blobId);
+                  }
+                }
 
                 @Override
                 public void error(StorageException e) {
@@ -1403,12 +1416,12 @@ public class GcpBlobStore extends AbstractBlobStore {
     for (Blob blob : storage.list(getBucket(), options).iterateAll()) {
       batch.add(BlobId.of(getBucket(), blob.getName()));
       if (batch.size() == MAX_OBJECTS_PER_BATCH_DELETE) {
-        failures.addAll(deleteBatch(batch));
+        failures.addAll(deleteBatch(batch, null));
         batch = new ArrayList<>(MAX_OBJECTS_PER_BATCH_DELETE);
       }
     }
     if (!batch.isEmpty()) {
-      failures.addAll(deleteBatch(batch));
+      failures.addAll(deleteBatch(batch, null));
     }
     if (!failures.isEmpty()) {
       throw new BatchOperationException(failures);

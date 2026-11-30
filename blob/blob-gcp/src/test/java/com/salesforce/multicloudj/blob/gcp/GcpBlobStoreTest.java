@@ -1121,24 +1121,52 @@ class GcpBlobStoreTest {
   void testDoDelete_WithKeyAndVersionId() {
     // Given
     when(mockTransformer.toBlobId(TEST_BUCKET, TEST_KEY, TEST_VERSION_ID)).thenReturn(mockBlobId);
+    when(mockStorage.delete(mockBlobId)).thenReturn(true);
 
     // When
     gcpBlobStore.doDelete(TEST_KEY, TEST_VERSION_ID);
 
     // Then
     verify(mockStorage).delete(mockBlobId);
+    verify(mockStorage, never()).list(any(), any(Storage.BlobListOption[].class));
   }
 
   @Test
   void testDoDelete_WithKeyAndNullVersionId() {
     // Given
     when(mockTransformer.toBlobId(TEST_BUCKET, TEST_KEY, null)).thenReturn(mockBlobId);
+    when(mockStorage.delete(mockBlobId)).thenReturn(true);
 
     // When
     gcpBlobStore.doDelete(TEST_KEY, null);
 
     // Then
     verify(mockStorage).delete(mockBlobId);
+    verify(mockStorage, never()).list(any(), any(Storage.BlobListOption[].class));
+  }
+
+  @Test
+  void testDoDelete_AbsentObjectProbesBucketWithKeyPrefix() {
+    when(mockTransformer.toBlobId(TEST_BUCKET, TEST_KEY, null)).thenReturn(mockBlobId);
+    when(mockStorage.delete(mockBlobId)).thenReturn(false);
+
+    gcpBlobStore.doDelete(TEST_KEY, null);
+
+    verify(mockStorage)
+        .list(
+            TEST_BUCKET,
+            Storage.BlobListOption.prefix(TEST_KEY),
+            Storage.BlobListOption.pageSize(1));
+  }
+
+  @Test
+  void testDoDelete_BucketNotFound() {
+    when(mockTransformer.toBlobId(TEST_BUCKET, TEST_KEY, null)).thenReturn(mockBlobId);
+    when(mockStorage.delete(mockBlobId)).thenReturn(false);
+    when(mockStorage.list(any(), any(Storage.BlobListOption[].class)))
+        .thenThrow(new StorageException(404, "Not Found"));
+
+    assertThrows(ResourceNotFoundException.class, () -> gcpBlobStore.doDelete(TEST_KEY, null));
   }
 
   @Test
@@ -1161,6 +1189,7 @@ class GcpBlobStoreTest {
 
     // Then
     assertEquals(List.of(Arrays.asList(mockBlobId1, mockBlobId2)), submitted);
+    verify(mockStorage, never()).list(any(), any(Storage.BlobListOption[].class));
   }
 
   @Test
@@ -1176,6 +1205,11 @@ class GcpBlobStoreTest {
         List.of(new BlobIdentifier("present.txt", null), new BlobIdentifier("absent.txt", null)));
 
     assertEquals(List.of(List.of(present, absent)), submitted);
+    verify(mockStorage)
+        .list(
+            TEST_BUCKET,
+            Storage.BlobListOption.prefix("present.txt"),
+            Storage.BlobListOption.pageSize(1));
   }
 
   @Test
@@ -1294,7 +1328,7 @@ class GcpBlobStoreTest {
     BlobId id2 = BlobId.of(TEST_BUCKET, "org-1/key2");
     when(mockTransformer.toBlobId(TEST_BUCKET, "org-1/key1", null)).thenReturn(id1);
     when(mockTransformer.toBlobId(TEST_BUCKET, "org-1/key2", null)).thenReturn(id2);
-    List<List<BlobId>> submitted = stubDeleteBatches(mockStorage, id -> true);
+    List<List<BlobId>> submitted = stubDeleteBatches(mockStorage, id -> !id.equals(id2));
 
     gcpBlobStore.doDelete(
         List.of(new BlobIdentifier("org-1/key1", null), new BlobIdentifier("org-1/key2", null)));
@@ -1304,13 +1338,15 @@ class GcpBlobStoreTest {
 
   @Test
   void testDoDelete_WithCollection_BucketNotFound() {
+    BlobId id = BlobId.of(TEST_BUCKET, "key1");
+    when(mockTransformer.toBlobId(TEST_BUCKET, "key1", null)).thenReturn(id);
+    stubDeleteBatches(mockStorage, blobId -> Boolean.FALSE);
     when(mockStorage.list(any(), any(Storage.BlobListOption[].class)))
         .thenThrow(new StorageException(404, "Not Found"));
 
     assertThrows(
         ResourceNotFoundException.class,
         () -> gcpBlobStore.doDelete(List.of(new BlobIdentifier("key1", null))));
-    verify(mockStorage, never()).batch();
   }
 
   @Test
