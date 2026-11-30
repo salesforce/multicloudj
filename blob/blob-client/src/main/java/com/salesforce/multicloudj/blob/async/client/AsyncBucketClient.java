@@ -33,6 +33,7 @@ import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.FailedPreconditionException;
 import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsException;
 import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.observability.MultiCloudJLogger;
 import com.salesforce.multicloudj.common.observability.OperationContext;
@@ -477,6 +478,11 @@ public class AsyncBucketClient implements AutoCloseable {
    *
    * <p>Removing the reserved {@code expiration-days} tag does not retract a lifecycle expiration
    * that was already scheduled for the object.
+   *
+   * @param key Name of the blob whose tags are to be removed
+   * @return A future that completes when the tags have been removed
+   * @throws ResourceNotFoundException through exceptional completion of the returned future if the
+   *     blob does not exist
    */
   public CompletableFuture<Void> deleteTags(String key) {
     return multiCloudJLogger.traceAsyncOperation(

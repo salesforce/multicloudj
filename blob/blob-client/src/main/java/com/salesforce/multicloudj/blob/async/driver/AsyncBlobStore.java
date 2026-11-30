@@ -25,6 +25,7 @@ import com.salesforce.multicloudj.blob.driver.UploadPartResponse;
 import com.salesforce.multicloudj.blob.driver.UploadRequest;
 import com.salesforce.multicloudj.blob.driver.UploadResponse;
 import com.salesforce.multicloudj.common.exceptions.BatchOperationException;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.service.SdkService;
 import java.io.File;
 import java.io.InputStream;
@@ -249,6 +250,9 @@ public interface AsyncBlobStore extends SdkService, AutoCloseable {
    * Removes all tags from a blob. Succeeds if the blob has no tags.
    *
    * @param key Name of the blob whose tags are to be removed
+   * @return A future that completes when the tags have been removed
+   * @throws ResourceNotFoundException through exceptional completion of the returned future if the
+   *     blob does not exist
    */
   CompletableFuture<Void> deleteTags(String key);
 

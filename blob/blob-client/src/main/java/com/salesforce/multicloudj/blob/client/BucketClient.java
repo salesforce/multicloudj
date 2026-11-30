@@ -32,6 +32,7 @@ import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.FailedPreconditionException;
 import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsException;
 import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.observability.MultiCloudJLogger;
 import com.salesforce.multicloudj.common.observability.OperationContext;
@@ -765,8 +766,8 @@ public class BucketClient implements AutoCloseable {
    * that was already scheduled for the object.
    *
    * @param key Name of the blob whose tags are to be removed
-   * @throws SubstrateSdkException Thrown if the operation fails. Throws an exception if the blob
-   *     does not exist.
+   * @throws ResourceNotFoundException if the blob does not exist
+   * @throws SubstrateSdkException if the operation fails
    */
   public void deleteTags(String key) {
     multiCloudJLogger.traceVoidOperation(
