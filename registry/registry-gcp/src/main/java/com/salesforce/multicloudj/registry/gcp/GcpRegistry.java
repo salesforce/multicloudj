@@ -17,7 +17,7 @@ import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.registry.driver.AbstractRegistry;
 import com.salesforce.multicloudj.registry.driver.AuthChallenge;
 import com.salesforce.multicloudj.registry.driver.BearerTokenExchange;
-import com.salesforce.multicloudj.registry.driver.HttpRetryExecutor;
+import com.salesforce.multicloudj.registry.driver.OciHttpTransport;
 import java.io.IOException;
 import java.util.Collections;
 import org.apache.commons.lang3.StringUtils;
@@ -102,7 +102,7 @@ public class GcpRegistry extends AbstractRegistry {
     if (retryConfig == null) {
       return HttpClients.createDefault();
     }
-    return HttpRetryExecutor.configureClient(HttpClients.custom(), retryConfig).build();
+    return OciHttpTransport.configureClient(HttpClients.custom(), retryConfig).build();
   }
 
   @Override

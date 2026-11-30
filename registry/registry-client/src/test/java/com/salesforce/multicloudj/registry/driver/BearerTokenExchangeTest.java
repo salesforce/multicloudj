@@ -334,4 +334,47 @@ public class BearerTokenExchangeTest {
     assertEquals("retried-token", token);
     verify(mockHttpClient, times(2)).execute(any(HttpGet.class));
   }
+
+  @Test
+  void testGetBearerToken_ThrowsUnAuthorizedException_WhenForbidden() throws IOException {
+    AuthChallenge challenge =
+        AuthChallenge.parse("Bearer realm=\"" + TOKEN_ENDPOINT + "\",service=\"" + SERVICE + "\"");
+    when(mockHttpClient.execute(any(HttpGet.class))).thenReturn(mockResponse);
+    when(mockResponse.getStatusLine()).thenReturn(mockStatusLine);
+    when(mockStatusLine.getStatusCode()).thenReturn(HttpStatus.SC_FORBIDDEN);
+    when(mockResponse.getEntity()).thenReturn(new StringEntity("{\"error\": \"denied\"}"));
+
+    UnAuthorizedException exception =
+        assertThrows(
+            UnAuthorizedException.class,
+            () -> tokenExchange.getBearerToken(challenge, IDENTITY_TOKEN, REPOSITORY, "pull"));
+
+    assertTrue(exception.getMessage().contains("403"));
+  }
+
+  @Test
+  void testGetBearerToken_ThrowsUnknownException_WhenRetriesExhaustedOnServiceUnavailable()
+      throws IOException {
+    RetryConfig retryConfig =
+        RetryConfig.builder()
+            .mode(RetryConfig.Mode.FIXED)
+            .maxAttempts(2)
+            .fixedDelayMillis(1L)
+            .build();
+    BearerTokenExchange retryingExchange = new BearerTokenExchange(mockHttpClient, retryConfig);
+    AuthChallenge challenge =
+        AuthChallenge.parse("Bearer realm=\"" + TOKEN_ENDPOINT + "\",service=\"" + SERVICE + "\"");
+    when(mockHttpClient.execute(any(HttpGet.class))).thenReturn(mockResponse);
+    when(mockResponse.getStatusLine()).thenReturn(mockStatusLine);
+    when(mockStatusLine.getStatusCode()).thenReturn(HttpStatus.SC_SERVICE_UNAVAILABLE);
+    when(mockResponse.getEntity()).thenReturn(new StringEntity("unavailable"));
+
+    UnknownException exception =
+        assertThrows(
+            UnknownException.class,
+            () -> retryingExchange.getBearerToken(challenge, IDENTITY_TOKEN, REPOSITORY, "pull"));
+
+    assertTrue(exception.getMessage().contains("503"));
+    verify(mockHttpClient, times(2)).execute(any(HttpGet.class));
+  }
 }

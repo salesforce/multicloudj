@@ -62,8 +62,9 @@ public class BearerTokenExchange {
    * @param actions the actions to request (e.g., "pull", "push")
    * @return the bearer token for use in Authorization header
    * @throws InvalidArgumentException if challenge is not Bearer or realm is missing
-   * @throws UnAuthorizedException if token exchange fails with non-200 status
-   * @throws UnknownException if the request fails or response is invalid
+   * @throws UnAuthorizedException if the token endpoint responds with HTTP 401 or 403
+   * @throws UnknownException if the token endpoint responds with any other non-200 status, the
+   *     request fails, or the response is invalid
    */
   public String getBearerToken(
       AuthChallenge challenge, String identityToken, String repository, String... actions) {
@@ -91,8 +92,11 @@ public class BearerTokenExchange {
       int statusCode = response.getStatusLine().getStatusCode();
       if (statusCode != HttpStatus.SC_OK) {
         String errorBody = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
-        throw new UnAuthorizedException(
-            "Token exchange failed: HTTP " + statusCode + " - " + errorBody);
+        String message = "Token exchange failed: HTTP " + statusCode + " - " + errorBody;
+        if (statusCode == HttpStatus.SC_UNAUTHORIZED || statusCode == HttpStatus.SC_FORBIDDEN) {
+          throw new UnAuthorizedException(message);
+        }
+        throw new UnknownException(message);
       }
 
       String responseBody = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
