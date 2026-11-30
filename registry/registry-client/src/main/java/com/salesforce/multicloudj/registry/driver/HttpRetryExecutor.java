@@ -36,7 +36,7 @@ import org.apache.http.impl.client.HttpClientBuilder;
  * Without a RetryConfig, this executor sends each request once and only the HTTP client's own
  * retry handling applies.
  */
-public class HttpRetryExecutor {
+class HttpRetryExecutor {
 
   private static final Set<Integer> RETRYABLE_STATUS_CODES =
       Set.of(
@@ -87,8 +87,7 @@ public class HttpRetryExecutor {
    * @param retryConfig the retry configuration, or null to keep the client defaults
    * @return the same builder
    */
-  public static HttpClientBuilder configureClient(
-      HttpClientBuilder builder, RetryConfig retryConfig) {
+  static HttpClientBuilder configureClient(HttpClientBuilder builder, RetryConfig retryConfig) {
     if (retryConfig == null) {
       return builder;
     }
