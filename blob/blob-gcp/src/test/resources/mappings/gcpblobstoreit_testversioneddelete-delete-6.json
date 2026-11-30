@@ -1,5 +1,5 @@
 {
-  "id" : "fa9c085a-39d6-4918-aa93-048159011a28",
+  "id" : "a32cd7e1-cd9e-4baa-bdd3-edaa9aa652a4",
   "name" : "GcpBlobStoreIT_testVersionedDelete-DELETE-6",
   "request" : {
     "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fdelete%2FhappyPath",
@@ -12,7 +12,7 @@
     "queryParameters" : {
       "generation" : {
         "hasExactly" : [ {
-          "equalTo" : "1796022794300303"
+          "equalTo" : "1780627302601901"
         } ]
       }
     }
@@ -23,19 +23,18 @@
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg1UqRQi_uwtLSkwbZTXv3oJEBvG8EeULsWl5PYfvb36QTL9sHBXf-nxfd_JBrSRDKScWAIdyw0",
+      "X-GUploader-UploadID" : "AAVLpEjUoC4P_oBDXF1lwvow3WXXrhOqoMqsZgLbD1Qe6-OQAvbdEi0yO795LTncQzOciSh3",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a22b4d01fb",
-      "Date" : "Mon, 30 Nov 2026 07:13:16 GMT",
+      "Date" : "Fri, 05 Jun 2026 02:41:46 GMT",
       "Content-Type" : "application/json"
     }
   },
-  "uuid" : "fa9c085a-39d6-4918-aa93-048159011a28",
+  "uuid" : "a32cd7e1-cd9e-4baa-bdd3-edaa9aa652a4",
   "persistent" : true,
-  "scenarioName" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath",
+  "scenarioName" : "scenario-testVersionedDelete-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath",
   "requiredScenarioState" : "Started",
-  "newScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath-2",
-  "insertionIndex" : 1497
+  "newScenarioState" : "scenario-testVersionedDelete-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath-2",
+  "insertionIndex" : 1415
 }

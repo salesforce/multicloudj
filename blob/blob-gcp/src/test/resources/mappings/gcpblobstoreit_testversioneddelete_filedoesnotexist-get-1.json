@@ -1,0 +1,47 @@
+{
+  "id" : "50443ff5-1510-4de6-978b-e24531c339f5",
+  "name" : "GcpBlobStoreIT_testVersionedDelete_fileDoesNotExist-GET-1",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "maxResults" : {
+        "hasExactly" : [ {
+          "equalTo" : "1"
+        } ]
+      },
+      "prefix" : {
+        "hasExactly" : [ {
+          "equalTo" : "versioned-blob-that-doesnt-exist"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#objects\"\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "X-GUploader-UploadID" : "AAVLpEg04yYnsfXx4QN8ooNtFGYpe7pFTBvGtbjeY99m_dEgQyTk8OL4PLKFWuzahFocv8Y",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Fri, 05 Jun 2026 02:41:57 GMT",
+      "Date" : "Fri, 05 Jun 2026 02:41:57 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "50443ff5-1510-4de6-978b-e24531c339f5",
+  "persistent" : true,
+  "insertionIndex" : 1429
+}

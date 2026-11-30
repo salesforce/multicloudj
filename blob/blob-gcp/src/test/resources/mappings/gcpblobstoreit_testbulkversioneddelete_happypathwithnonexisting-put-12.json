@@ -1,5 +1,5 @@
 {
-  "id" : "c912ab51-2f3a-415a-a822-1a0bcf06588e",
+  "id" : "362f0d6f-1fa8-4dd9-bd94-f36a639140c0",
   "name" : "GcpBlobStoreIT_testBulkVersionedDelete_happyPathWithNonExisting-PUT-12",
   "request" : {
     "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o",
@@ -22,7 +22,7 @@
       },
       "upload_id" : {
         "hasExactly" : [ {
-          "equalTo" : "AFy3sg11aVoHjaayPut-T4N-4AWwd3ltDlCgTZWehn_PoyhivjI_TuCkvRSBs4oQXLYl52qfqRv3BudWKMiV-uUST31ZGANpuhEMfVq4ICMLklE"
+          "equalTo" : "AFy3sg0UacxlpE1RUqXbaix7xcEe3O2Ii-9Yij__BXeTlr1PmaB84xFeEOV3TgLvs6S6x7BBHif91Ja6fUmqCOyGrq_spr8gC7nkFj1ND7uRBA"
         } ]
       }
     },
@@ -33,22 +33,22 @@
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/bulkDeleteByVersion/happy6/1796022802343518\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Fhappy6\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Fhappy6?generation=1796022802343518&alt=media\",\n  \"name\": \"conformance-tests/bulkDeleteByVersion/happy6\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796022802343518\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"75\",\n  \"md5Hash\": \"Abm8byg68y1CdXv9rDIFww==\",\n  \"crc32c\": \"EVIeVg==\",\n  \"etag\": \"CN7MkamSr5gDEAE=\",\n  \"timeCreated\": \"2026-11-30T07:13:22.406Z\",\n  \"updated\": \"2026-11-30T07:13:22.406Z\",\n  \"timeStorageClassUpdated\": \"2026-11-30T07:13:22.406Z\",\n  \"timeFinalized\": \"2026-11-30T07:13:22.406Z\"\n}\n",
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/bulkDeleteByVersion/happy6/1793818692917036\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Fhappy6\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Fhappy6?generation=1793818692917036&alt=media\",\n  \"name\": \"conformance-tests/bulkDeleteByVersion/happy6\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1793818692917036\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"75\",\n  \"md5Hash\": \"Abm8byg68y1CdXv9rDIFww==\",\n  \"crc32c\": \"EVIeVg==\",\n  \"etag\": \"CKyu7q//7pcDEAE=\",\n  \"timeCreated\": \"2026-11-04T18:58:12.963Z\",\n  \"updated\": \"2026-11-04T18:58:12.963Z\",\n  \"timeStorageClassUpdated\": \"2026-11-04T18:58:12.963Z\",\n  \"timeFinalized\": \"2026-11-04T18:58:12.963Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "CN7MkamSr5gDEAE=",
-      "X-GUploader-UploadID" : "AFy3sg11aVoHjaayPut-T4N-4AWwd3ltDlCgTZWehn_PoyhivjI_TuCkvRSBs4oQXLYl52qfqRv3BudWKMiV-uUST31ZGANpuhEMfVq4ICMLklE",
+      "ETag" : "CKyu7q//7pcDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg0UacxlpE1RUqXbaix7xcEe3O2Ii-9Yij__BXeTlr1PmaB84xFeEOV3TgLvs6S6x7BBHif91Ja6fUmqCOyGrq_spr8gC7nkFj1ND7uRBA",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a22b4d180a",
-      "Date" : "Mon, 30 Nov 2026 07:13:22 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a1a7ed0d78",
+      "Date" : "Wed, 04 Nov 2026 18:58:12 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "c912ab51-2f3a-415a-a822-1a0bcf06588e",
+  "uuid" : "362f0d6f-1fa8-4dd9-bd94-f36a639140c0",
   "persistent" : true,
-  "insertionIndex" : 1519
+  "insertionIndex" : 1470
 }

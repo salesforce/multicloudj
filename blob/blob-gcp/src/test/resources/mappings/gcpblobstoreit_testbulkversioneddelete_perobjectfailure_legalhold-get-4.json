@@ -1,8 +1,8 @@
 {
-  "id" : "413a6370-5839-43b6-982d-883104e528fb",
+  "id" : "834a959d-dfc6-4a9e-bc3b-1e076c5f6d03",
   "name" : "GcpBlobStoreIT_testBulkVersionedDelete_perObjectFailure_legalHold-GET-4",
   "request" : {
-    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Flegalhold-free",
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Flegalhold-held",
     "method" : "GET",
     "headers" : {
       "X-Query-Param-Count" : {
@@ -12,7 +12,7 @@
     "queryParameters" : {
       "generation" : {
         "hasExactly" : [ {
-          "equalTo" : "1796022789240965"
+          "equalTo" : "1794009415650831"
         } ]
       },
       "projection" : {
@@ -23,22 +23,25 @@
     }
   },
   "response" : {
-    "status" : 404,
-    "body" : "{\n  \"error\": {\n    \"code\": 404,\n    \"message\": \"No such object: substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/bulkDeleteByVersion/legalhold-free\",\n    \"errors\": [\n      {\n        \"message\": \"No such object: substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/bulkDeleteByVersion/legalhold-free\",\n        \"domain\": \"global\",\n        \"reason\": \"notFound\"\n      }\n    ]\n  }\n}\n",
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/bulkDeleteByVersion/legalhold-held/1794009415650831\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Flegalhold-held\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Flegalhold-held?generation=1794009415650831&alt=media\",\n  \"name\": \"conformance-tests/bulkDeleteByVersion/legalhold-held\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1794009415650831\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"18\",\n  \"md5Hash\": \"vxOCjB/+cdEBUB3z8F2Zxg==\",\n  \"crc32c\": \"w2DZ3Q==\",\n  \"etag\": \"CI+cxu/F9JcDEAE=\",\n  \"temporaryHold\": true,\n  \"timeCreated\": \"2026-11-06T23:56:55.718Z\",\n  \"updated\": \"2026-11-06T23:56:55.718Z\",\n  \"timeStorageClassUpdated\": \"2026-11-06T23:56:55.718Z\",\n  \"timeFinalized\": \"2026-11-06T23:56:55.718Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
-      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg3QYlzZ7v_7BECvV0Fkh92LdahUUZl1ZILcMbHdCWtlbP78UeHEWu00I9oJpPsXvgAjJZVUKCM",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "ETag" : "CI+cxu/F9JcDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg1mWLzzbpZkkxYw0VeBaSDIlyIOwgS3hNdig5fVAv-MIq6L1jvhU1bQMMQa-NtN8_cxph4hKo6P1s8HVQ",
       "Vary" : [ "Origin", "X-Origin" ],
-      "Pragma" : "no-cache",
-      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a22b4ce8e3",
-      "Date" : "Mon, 30 Nov 2026 07:13:10 GMT",
+      "Expires" : "Fri, 06 Nov 2026 23:56:57 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a1b34b4876",
+      "Date" : "Fri, 06 Nov 2026 23:56:57 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "413a6370-5839-43b6-982d-883104e528fb",
+  "uuid" : "834a959d-dfc6-4a9e-bc3b-1e076c5f6d03",
   "persistent" : true,
-  "insertionIndex" : 1484
+  "scenarioName" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-bulkDeleteByVersion-legalhold-held",
+  "requiredScenarioState" : "Started",
+  "newScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-bulkDeleteByVersion-legalhold-held-2",
+  "insertionIndex" : 1540
 }
