@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.common.aws;
 
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import java.util.function.Supplier;
 import org.apache.commons.lang3.StringUtils;
 import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -23,8 +24,9 @@ public class CredentialsProvider {
     switch (overrider.getType()) {
       case SESSION:
         {
-          if (overrider.getCredentialsRefresher() != null) {
-            return new RefreshableSessionCredentialsProvider(overrider.getCredentialsRefresher());
+          Supplier<StsCredentials> credentialsSupplier = overrider.getSessionCredentialsSupplier();
+          if (credentialsSupplier != null) {
+            return new RefreshableSessionCredentialsProvider(credentialsSupplier);
           }
           StsCredentials stsCredentials = overrider.getSessionCredentials();
           if (StringUtils.isBlank(stsCredentials.getSecurityToken())) {

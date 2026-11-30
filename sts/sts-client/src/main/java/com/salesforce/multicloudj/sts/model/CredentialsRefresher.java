@@ -14,7 +14,7 @@ import java.util.function.Supplier;
  * CredentialsType#SESSION} override.
  *
  * <p>Credentials are fetched lazily: the supplier is not called until the first {@link
- * #getCredentials()}. Each fetch produces an immutable snapshot holding the credentials, the time
+ * #get()}. Each fetch produces an immutable snapshot holding the credentials, the time
  * after which they should be refreshed, and the time at which they must no longer be served. The
  * snapshot is replaced as a whole, so readers never observe a partly updated state.
  *
@@ -61,7 +61,7 @@ import java.util.function.Supplier;
  * <p>Times are read from the system UTC clock, which is not monotonic. A backwards clock jump
  * extends how long credentials without an expiration are served.
  */
-public final class CredentialsRefresher {
+final class CredentialsRefresher implements Supplier<StsCredentials> {
 
   /** Upper bound on how long to wait before retrying a failed refresh. */
   static final Duration MAX_RETRY_SPACING = Duration.ofSeconds(10);
@@ -76,7 +76,7 @@ public final class CredentialsRefresher {
   private volatile Snapshot snapshot;
   private volatile Failure lastFailure;
 
-  public CredentialsRefresher(Supplier<StsCredentials> supplier, Duration refreshInterval) {
+  CredentialsRefresher(Supplier<StsCredentials> supplier, Duration refreshInterval) {
     this(supplier, refreshInterval, Clock.systemUTC());
   }
 
@@ -105,7 +105,8 @@ public final class CredentialsRefresher {
    * @throws UnAuthorizedException if no servable credentials exist and the supplier cannot provide
    *     usable ones
    */
-  public StsCredentials getCredentials() {
+  @Override
+  public StsCredentials get() {
     Snapshot current = snapshot;
     Instant now = clock.instant();
     if (current != null && now.isBefore(current.refreshAt)) {

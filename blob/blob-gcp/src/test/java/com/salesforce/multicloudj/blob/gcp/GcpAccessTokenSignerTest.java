@@ -285,7 +285,7 @@ class GcpAccessTokenSignerTest {
             .withSessionCredentialsSupplier(supplier)
             .withRefreshInterval(Duration.ofHours(1))
             .build();
-    return new RefreshableSessionCredentials(overrider.getCredentialsRefresher());
+    return new RefreshableSessionCredentials(overrider.getSessionCredentialsSupplier());
   }
 
   @Test

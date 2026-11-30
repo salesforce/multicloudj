@@ -87,7 +87,7 @@ public class CredentialsOverriderTest {
             .withRefreshInterval(Duration.ofMinutes(30))
             .build();
     Assertions.assertEquals(CredentialsType.SESSION, credentialsOverrider.getType());
-    Assertions.assertSame(supplier, credentialsOverrider.getSessionCredentialsSupplier());
+    Assertions.assertNotNull(credentialsOverrider.getSessionCredentialsSupplier());
     Assertions.assertSame(credentials, credentialsOverrider.getSessionCredentialsSupplier().get());
     Assertions.assertEquals(Duration.ofMinutes(30), credentialsOverrider.getRefreshInterval());
     Assertions.assertNull(credentialsOverrider.getSessionCredentials());
@@ -180,7 +180,6 @@ public class CredentialsOverriderTest {
     Assertions.assertEquals(CredentialsType.SESSION, overrider.getType());
     Assertions.assertNull(overrider.getSessionCredentials());
     Assertions.assertNull(overrider.getSessionCredentialsSupplier());
-    Assertions.assertNull(overrider.getCredentialsRefresher());
   }
 
   @Test
@@ -194,7 +193,6 @@ public class CredentialsOverriderTest {
     Assertions.assertSame(fixed, overrider.getSessionCredentials());
     Assertions.assertNull(overrider.getSessionCredentialsSupplier());
     Assertions.assertNull(overrider.getRefreshInterval());
-    Assertions.assertNull(overrider.getCredentialsRefresher());
   }
 
   @Test
@@ -214,12 +212,11 @@ public class CredentialsOverriderTest {
     for (CredentialsOverrider overrider : overriders) {
       Assertions.assertNull(overrider.getSessionCredentialsSupplier());
       Assertions.assertNull(overrider.getRefreshInterval());
-      Assertions.assertNull(overrider.getCredentialsRefresher());
     }
   }
 
   @Test
-  public void testSessionOverriderWithASupplierOwnsOneRefresherBackedByIt() {
+  public void testSessionOverriderWithASupplierExposesOneSupplierBackedByIt() {
     StsCredentials supplied = new StsCredentials("key", "secret", "token");
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
@@ -227,15 +224,15 @@ public class CredentialsOverriderTest {
             .withRefreshInterval(Duration.ofMinutes(30))
             .build();
 
-    CredentialsRefresher refresher = overrider.getCredentialsRefresher();
+    Supplier<StsCredentials> credentials = overrider.getSessionCredentialsSupplier();
 
-    Assertions.assertNotNull(refresher);
-    Assertions.assertSame(refresher, overrider.getCredentialsRefresher());
-    Assertions.assertSame(supplied, refresher.getCredentials());
+    Assertions.assertNotNull(credentials);
+    Assertions.assertSame(credentials, overrider.getSessionCredentialsSupplier());
+    Assertions.assertSame(supplied, credentials.get());
   }
 
   @Test
-  public void testSeparateOverridersDoNotShareARefresher() {
+  public void testSeparateOverridersDoNotShareASupplier() {
     CredentialsOverrider.Builder builder =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
@@ -244,7 +241,8 @@ public class CredentialsOverriderTest {
     CredentialsOverrider first = builder.build();
     CredentialsOverrider second = builder.build();
 
-    Assertions.assertNotSame(first.getCredentialsRefresher(), second.getCredentialsRefresher());
+    Assertions.assertNotSame(
+        first.getSessionCredentialsSupplier(), second.getSessionCredentialsSupplier());
   }
 
   @Test

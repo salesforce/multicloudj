@@ -5,7 +5,6 @@ import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
-import com.salesforce.multicloudj.sts.model.CredentialsRefresher;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.io.IOException;
 import java.net.URI;
@@ -16,52 +15,54 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 /**
- * {@link GoogleCredentials} that serve the security token of the credentials held by a {@link
- * CredentialsRefresher} as the OAuth2 bearer token.
+ * {@link GoogleCredentials} that serve the security token of the credentials returned by a
+ * supplier as the OAuth2 bearer token. The supplier applies the refresh policy: it owns all caching
+ * and timing.
  *
- * <p>The refresher owns all caching and timing. The Google auth library caches the access token it
- * last saw and only asks for a new one when that token's expiration is near, and it treats a token
- * without an expiration as valid forever, so its cache cannot follow the refresher's schedule.
- * These credentials therefore never serve request metadata from that cache. Every request-metadata
- * call asks the refresher for the current credentials, which is cheap while they are fresh.
+ * <p>The Google auth library caches the access token it last saw and only asks for a new one when
+ * that token's expiration is near, and it treats a token without an expiration as valid forever,
+ * so its cache cannot follow the supplier's schedule. These credentials therefore never serve
+ * request metadata from that cache. Every request-metadata call asks the supplier for the current
+ * credentials, which is cheap while they are fresh.
  *
  * <p>The cached token returned by {@link #getAccessToken()} is only updated by {@link #refresh()}
  * and {@link #refreshIfExpired()}, so callers that read it directly must call {@link
- * #refreshIfExpired()} first. Here {@link #refreshIfExpired()} always re-reads the refresher.
+ * #refreshIfExpired()} first. Here {@link #refreshIfExpired()} always re-reads the supplier.
  *
  * <p>Only the security token is used. The access key id and secret of the supplied credentials are
  * ignored. A supplier that returns an empty security token is rejected with an {@link
  * InvalidArgumentException}.
  *
- * <p>Failures from the refresher, such as an unavailable supplier, propagate unchanged from the
- * synchronous methods and are delivered through {@link RequestMetadataCallback#onFailure} by the
- * asynchronous one. The first call performs the first fetch, so the supplier is invoked by
- * whichever client first asks for request metadata. Some clients do this while they are being
- * built.
+ * <p>Failures from the supplier, such as an unavailable credentials source, propagate unchanged
+ * from the synchronous methods and are delivered through {@link RequestMetadataCallback#onFailure}
+ * by the asynchronous one. The first call performs the first fetch, so the credentials source is
+ * called by whichever client first asks for request metadata. Some clients do this while they are
+ * being built.
  *
  * <p>The library's copy methods that return the same instance ({@code createScoped}, {@code
- * createDelegated}, {@code createWithCustomRetryStrategy}) keep the refresher. The ones that would
+ * createDelegated}, {@code createWithCustomRetryStrategy}) keep the supplier. The ones that would
  * build plain credentials from the cached token ({@code createWithQuotaProject}, {@code
  * toBuilder}) throw {@link UnSupportedOperationException} instead of silently dropping it.
  *
- * <p>Instances are thread-safe. Several instances may share one refresher and then share one
- * supplier.
+ * <p>Instances are thread-safe. Several instances may share one supplier and then share its
+ * cache.
  */
 public class RefreshableSessionCredentials extends GoogleCredentials {
 
   private static final String AUTHORIZATION = "Authorization";
   private static final String BEARER_PREFIX = "Bearer ";
 
-  private final CredentialsRefresher refresher;
+  private final Supplier<StsCredentials> credentialsSupplier;
 
-  public RefreshableSessionCredentials(CredentialsRefresher refresher) {
+  public RefreshableSessionCredentials(Supplier<StsCredentials> credentialsSupplier) {
     super();
-    if (refresher == null) {
-      throw new InvalidArgumentException("refresher must not be null");
+    if (credentialsSupplier == null) {
+      throw new InvalidArgumentException("credentialsSupplier must not be null");
     }
-    this.refresher = refresher;
+    this.credentialsSupplier = credentialsSupplier;
   }
 
   @Override
@@ -88,8 +89,8 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
   }
 
   /**
-   * Forces the cached token to be replaced with the refresher's current credentials, because the
-   * library's own freshness check cannot see the refresher's schedule.
+   * Forces the cached token to be replaced with the supplier's current credentials, because the
+   * library's own freshness check cannot see the supplier's schedule.
    */
   @Override
   public void refreshIfExpired() throws IOException {
@@ -109,7 +110,7 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
 
   /**
    * Not supported: the library builds the copy from the cached token and returns plain {@link
-   * GoogleCredentials}, which would silently stop asking the refresher.
+   * GoogleCredentials}, which would silently stop asking the supplier.
    */
   @Override
   public GoogleCredentials createWithQuotaProject(String quotaProject) {
@@ -125,12 +126,12 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
   @Override
   public boolean equals(Object other) {
     return other instanceof RefreshableSessionCredentials
-        && ((RefreshableSessionCredentials) other).refresher == refresher;
+        && ((RefreshableSessionCredentials) other).credentialsSupplier == credentialsSupplier;
   }
 
   @Override
   public int hashCode() {
-    return System.identityHashCode(refresher);
+    return System.identityHashCode(credentialsSupplier);
   }
 
   /** Omits the token, which the inherited implementation would print. */
@@ -142,7 +143,7 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
   private static UnSupportedOperationException copyNotSupported() {
     return new UnSupportedOperationException(
         "Credentials from a session credentials supplier cannot be copied because a copy would not"
-            + " keep asking the credentials refresher");
+            + " keep asking the credentials supplier");
   }
 
   private void deliver(RequestMetadataCallback callback) {
@@ -161,7 +162,7 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
   }
 
   private StsCredentials currentCredentials() {
-    return refresher.getCredentials();
+    return credentialsSupplier.get();
   }
 
   private static String tokenOf(StsCredentials credentials) {

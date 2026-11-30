@@ -20,7 +20,6 @@ import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
-import com.salesforce.multicloudj.sts.model.CredentialsRefresher;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import io.grpc.Attributes;
@@ -72,12 +71,13 @@ class RefreshableSessionCredentialsTest {
     }
   }
 
-  private static CredentialsRefresher refresherFor(Supplier<StsCredentials> supplier) {
+  private static Supplier<StsCredentials> refreshingSupplierFor(
+      Supplier<StsCredentials> supplier) {
     return new CredentialsOverrider.Builder(CredentialsType.SESSION)
         .withSessionCredentialsSupplier(supplier)
         .withRefreshInterval(Duration.ofHours(1))
         .build()
-        .getCredentialsRefresher();
+        .getSessionCredentialsSupplier();
   }
 
   private static StsCredentials plain(String token) {
@@ -85,7 +85,7 @@ class RefreshableSessionCredentialsTest {
   }
 
   private static RefreshableSessionCredentials credentialsFor(Supplier<StsCredentials> supplier) {
-    return new RefreshableSessionCredentials(refresherFor(supplier));
+    return new RefreshableSessionCredentials(refreshingSupplierFor(supplier));
   }
 
   @Test
@@ -322,11 +322,12 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
-  void equalityFollowsTheSharedRefresher() {
-    CredentialsRefresher refresher = refresherFor(new ControlledSupplier(plain("token-1")));
+  void equalityFollowsTheSharedSupplier() {
+    Supplier<StsCredentials> shared =
+        refreshingSupplierFor(new ControlledSupplier(plain("token-1")));
 
-    RefreshableSessionCredentials a = new RefreshableSessionCredentials(refresher);
-    RefreshableSessionCredentials b = new RefreshableSessionCredentials(refresher);
+    RefreshableSessionCredentials a = new RefreshableSessionCredentials(shared);
+    RefreshableSessionCredentials b = new RefreshableSessionCredentials(shared);
     RefreshableSessionCredentials other = credentialsFor(new ControlledSupplier(plain("token-1")));
 
     assertEquals(a, b);
@@ -335,7 +336,7 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
-  void nullRefresherIsRejected() {
+  void nullSupplierIsRejected() {
     assertThrows(InvalidArgumentException.class, () -> new RefreshableSessionCredentials(null));
   }
 

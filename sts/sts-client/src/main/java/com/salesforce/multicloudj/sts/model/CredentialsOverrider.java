@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.sts.model;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import java.time.Duration;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
 import lombok.Getter;
 
 /**
@@ -33,9 +34,10 @@ public class CredentialsOverrider {
   protected Integer durationSeconds;
   protected String sessionName;
   protected Supplier<String> webIdentityTokenSupplier;
-  protected Supplier<StsCredentials> sessionCredentialsSupplier;
   protected Duration refreshInterval;
-  protected CredentialsRefresher credentialsRefresher;
+
+  @Getter(AccessLevel.NONE)
+  private final CredentialsRefresher credentialsRefresher;
 
   public CredentialsOverrider(Builder builder) {
     this.type = builder.type;
@@ -44,12 +46,21 @@ public class CredentialsOverrider {
     this.durationSeconds = builder.durationSeconds;
     this.webIdentityTokenSupplier = builder.webIdentityTokenSupplier;
     this.sessionName = builder.sessionName;
-    this.sessionCredentialsSupplier = builder.sessionCredentialsSupplier;
     this.refreshInterval = builder.refreshInterval;
-    if (builder.sessionCredentialsSupplier != null) {
-      this.credentialsRefresher =
-          new CredentialsRefresher(builder.sessionCredentialsSupplier, builder.refreshInterval);
-    }
+    this.credentialsRefresher =
+        builder.sessionCredentialsSupplier == null
+            ? null
+            : new CredentialsRefresher(builder.sessionCredentialsSupplier, builder.refreshInterval);
+  }
+
+  /**
+   * Returns the supplier of session credentials, or null when fixed credentials were given.
+   * Calling it returns current credentials and applies the configured refresh policy, so it never
+   * bypasses the cache. It is not the function passed to {@link
+   * Builder#withSessionCredentialsSupplier(Supplier)}.
+   */
+  public Supplier<StsCredentials> getSessionCredentialsSupplier() {
+    return credentialsRefresher;
   }
 
   public static class Builder {

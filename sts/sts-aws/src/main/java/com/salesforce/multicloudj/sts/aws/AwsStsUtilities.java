@@ -373,8 +373,8 @@ public class AwsStsUtilities extends AbstractStsUtilities<AwsStsUtilities> {
     StsCredentials signingCredentials = null;
     if (credentialsOverrider != null) {
       signingCredentials =
-          credentialsOverrider.getCredentialsRefresher() != null
-              ? credentialsOverrider.getCredentialsRefresher().getCredentials()
+          credentialsOverrider.getSessionCredentialsSupplier() != null
+              ? credentialsOverrider.getSessionCredentialsSupplier().get()
               : credentialsOverrider.getSessionCredentials();
     }
     if (signingCredentials == null) {
