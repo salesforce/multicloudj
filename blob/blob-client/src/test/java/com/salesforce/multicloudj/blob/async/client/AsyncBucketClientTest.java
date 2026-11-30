@@ -278,9 +278,9 @@ public class AsyncBucketClientTest {
   }
 
   @Test
-  void testHandleExceptionPreservesCommonExceptionMappingBehavior() {
-    RuntimeException cause = new RuntimeException("conditional upload failed");
-    CompletionException wrapper = new CompletionException(cause);
+  void testHandleExceptionMapsFailureWrappedByCompletionException() {
+    RuntimeException cause = new RuntimeException("operation failed");
+    CompletionException wrapper = new CompletionException(new CompletionException(cause));
     doAnswer(invocation -> new SubstrateSdkException(invocation.getArgument(0, Throwable.class)))
         .when(mockBlobStore)
         .mapException(any());
@@ -290,18 +290,34 @@ public class AsyncBucketClientTest {
             SubstrateSdkException.class,
             () -> client.handleException(wrapper));
 
-    assertSame(wrapper, mapped.getCause());
-    verify(mockBlobStore).mapException(wrapper);
+    assertSame(cause, mapped.getCause());
+    verify(mockBlobStore).mapException(cause);
   }
 
   @Test
-  void testRegularUploadPreservesCommonExceptionMappingBehavior() {
+  void testHandleExceptionMapsCompletionExceptionWithoutCauseAsIs() {
+    CompletionException failure = new CompletionException("no cause", null);
+    doAnswer(invocation -> new SubstrateSdkException(invocation.getArgument(0, Throwable.class)))
+        .when(mockBlobStore)
+        .mapException(any());
+
+    SubstrateSdkException mapped =
+        assertThrows(
+            SubstrateSdkException.class,
+            () -> client.handleException(failure));
+
+    assertSame(failure, mapped.getCause());
+    verify(mockBlobStore).mapException(failure);
+  }
+
+  @Test
+  void testRegularUploadMapsFailureWrappedByCompletionException() {
     RuntimeException nativeFailure = new RuntimeException("upload failed");
     CompletionException wrapper = new CompletionException(nativeFailure);
-    SubstrateSdkException expectedMapping = new SubstrateSdkException(wrapper);
+    SubstrateSdkException expectedMapping = new SubstrateSdkException(nativeFailure);
     when(mockBlobStore.upload(any(), any(byte[].class)))
         .thenReturn(CompletableFuture.failedFuture(wrapper));
-    doReturn(expectedMapping).when(mockBlobStore).mapException(wrapper);
+    doReturn(expectedMapping).when(mockBlobStore).mapException(nativeFailure);
     UploadRequest request = UploadRequest.builder().withKey("object-1").build();
 
     ExecutionException outer =
@@ -310,8 +326,8 @@ public class AsyncBucketClientTest {
             () -> client.upload(request, "content".getBytes()).get());
 
     assertSame(expectedMapping, outer.getCause());
-    verify(mockBlobStore).mapException(wrapper);
-    verify(mockBlobStore, times(0)).mapException(nativeFailure);
+    verify(mockBlobStore).mapException(nativeFailure);
+    verify(mockBlobStore, times(0)).mapException(wrapper);
   }
 
   @Test
@@ -482,13 +498,14 @@ public class AsyncBucketClientTest {
 
   @Test
   void testBulkDeleteStillMapsOtherWrappedExceptions() {
-    CompletionException wrapper = new CompletionException(new RuntimeException("delete failed"));
+    RuntimeException failure = new RuntimeException("delete failed");
     List<BlobIdentifier> objects = List.of(new BlobIdentifier("object-1", null));
-    when(mockBlobStore.delete(objects)).thenReturn(CompletableFuture.failedFuture(wrapper));
+    when(mockBlobStore.delete(objects))
+        .thenReturn(CompletableFuture.failedFuture(new CompletionException(failure)));
 
     assertFailed(client.delete(objects), UnAuthorizedException.class);
 
-    verify(mockBlobStore).mapException(wrapper);
+    verify(mockBlobStore).mapException(failure);
   }
 
   @Test
@@ -506,13 +523,13 @@ public class AsyncBucketClientTest {
 
   @Test
   void testDeleteDirectoryStillMapsOtherWrappedExceptions() {
-    CompletionException wrapper = new CompletionException(new RuntimeException("delete failed"));
+    RuntimeException failure = new RuntimeException("delete failed");
     when(mockBlobStore.deleteDirectory("files"))
-        .thenReturn(CompletableFuture.failedFuture(wrapper));
+        .thenReturn(CompletableFuture.failedFuture(new CompletionException(failure)));
 
     assertFailed(client.deleteDirectory("files"), UnAuthorizedException.class);
 
-    verify(mockBlobStore).mapException(wrapper);
+    verify(mockBlobStore).mapException(failure);
   }
 
   @Test
