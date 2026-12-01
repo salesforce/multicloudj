@@ -1646,17 +1646,16 @@ public class GcpBlobStore extends AbstractBlobStore {
 
   @Override
   public SubstrateSdkException mapException(Throwable t) {
-    // google-http-client reports non-2xx responses as the checked HttpResponseException, which
-    // arrives wrapped in a generic SubstrateSdkException. Only the generic type is classified by
-    // the response status; specific subtypes are already classified and pass through unchanged.
     HttpResponseException httpResponseException =
         ExceptionUtils.throwableOfType(t, HttpResponseException.class);
-    Throwable source = t;
+    if (httpResponseException != null && hidesResponseStatus(t)) {
+      return ExceptionHandler.build(
+          CommonErrorCodeMapping.getException(httpResponseException.getStatusCode()),
+          httpResponseException,
+          GcpRetryClassifier.classify(httpResponseException));
+    }
     Class<? extends SubstrateSdkException> exceptionClass;
-    if (t.getClass() == SubstrateSdkException.class && httpResponseException != null) {
-      exceptionClass = CommonErrorCodeMapping.getException(httpResponseException.getStatusCode());
-      source = httpResponseException;
-    } else if (t instanceof ApiException) {
+    if (t instanceof ApiException) {
       exceptionClass = CommonErrorCodeMapping.getException((ApiException) t);
     } else if (t instanceof StorageException) {
       exceptionClass = CommonErrorCodeMapping.getException(((StorageException) t).getCode());
@@ -1665,7 +1664,15 @@ public class GcpBlobStore extends AbstractBlobStore {
     } else {
       exceptionClass = UnknownException.class;
     }
-    return ExceptionHandler.build(exceptionClass, source, GcpRetryClassifier.classify(source));
+    return ExceptionHandler.build(exceptionClass, t, GcpRetryClassifier.classify(t));
+  }
+
+  // google-http-client surfaces non-2xx responses as HttpResponseException, wrapped either in a
+  // generic SubstrateSdkException or, by the XML multipart upload API, in a StorageException with
+  // code 0 that drops the status, so the wrapped response is the only reliable signal.
+  private static boolean hidesResponseStatus(Throwable t) {
+    return t.getClass() == SubstrateSdkException.class
+        || (t instanceof StorageException && ((StorageException) t).getCode() == 0);
   }
 
   /** Closes the underlying GCP Storage clients and releases any resources. */
