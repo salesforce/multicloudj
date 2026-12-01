@@ -13,6 +13,7 @@
         <module>dbcredentials-client</module>
         <module>dbcredentials-aws</module>
         <module>dbcredentials-gcp</module>
+        <module>dbcredentials-ali</module>
     </modules>
     <build>
         <plugins>
