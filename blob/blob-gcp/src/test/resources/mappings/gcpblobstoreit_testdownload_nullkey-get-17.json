@@ -1,0 +1,50 @@
+{
+  "id" : "83ee095d-65da-45c1-8f64-e720a09210ab",
+  "name" : "GcpBlobStoreIT_testDownload_nullKey-GET-17",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "maxResults" : {
+        "hasExactly" : [ {
+          "equalTo" : "1"
+        } ]
+      },
+      "prefix" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/download_null_key_unversioned"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#objects\",\n  \"items\": [\n    {\n      \"kind\": \"storage#object\",\n      \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/download_null_key_unversioned/1796130099184688\",\n      \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fdownload_null_key_unversioned\",\n      \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fdownload_null_key_unversioned?generation=1796130099184688&alt=media\",\n      \"name\": \"conformance-tests/download_null_key_unversioned\",\n      \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n      \"generation\": \"1796130099184688\",\n      \"metageneration\": \"1\",\n      \"contentType\": \"application/octet-stream\",\n      \"storageClass\": \"STANDARD\",\n      \"size\": \"17\",\n      \"md5Hash\": \"cBu9S94e4E47BZb2OZTrrg==\",\n      \"crc32c\": \"E30mnQ==\",\n      \"etag\": \"CLCIoYSispgDEAE=\",\n      \"timeCreated\": \"2026-12-01T13:01:39.254Z\",\n      \"updated\": \"2026-12-01T13:01:39.254Z\",\n      \"timeStorageClassUpdated\": \"2026-12-01T13:01:39.254Z\",\n      \"timeFinalized\": \"2026-12-01T13:01:39.254Z\"\n    }\n  ]\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "X-GUploader-UploadID" : "AFy3sg3J5imw0tbWSvZ_Csj76qz2ynmoDX-yICYljC3bEsvHFvCmlpofdDeAL8L_wxCBEz7r-EoTGuE",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Tue, 01 Dec 2026 13:01:40 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b25325",
+      "Date" : "Tue, 01 Dec 2026 13:01:40 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "83ee095d-65da-45c1-8f64-e720a09210ab",
+  "persistent" : true,
+  "scenarioName" : "scenario-5-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o",
+  "requiredScenarioState" : "scenario-5-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-4",
+  "insertionIndex" : 1790
+}

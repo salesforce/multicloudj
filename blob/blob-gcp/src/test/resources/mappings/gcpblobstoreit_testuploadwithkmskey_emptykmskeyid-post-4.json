@@ -1,0 +1,48 @@
+{
+  "id" : "d4919cb7-12aa-4cac-bb5c-1baf62fd45e2",
+  "name" : "GcpBlobStoreIT_testUploadWithKmsKey_emptyKmsKeyId-POST-4",
+  "request" : {
+    "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
+    "method" : "POST",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      },
+      "uploadType" : {
+        "hasExactly" : [ {
+          "equalTo" : "multipart"
+        } ]
+      }
+    },
+    "bodyPatterns" : [ {
+      "matches" : "(?s)\\Q\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Length: 129\r\nContent-Type: application/json; charset=UTF-8\r\ncontent-transfer-encoding: binary\r\n\r\n{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket\",\"crc32c\":\"jMmo+Q==\",\"metadata\":{},\"name\":\"conformance-tests/kms/upload-empty-key\"}\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Type: application/octet-stream\r\ncontent-transfer-encoding: binary\r\n\r\nTest data with empty KMS key\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q--\r\n\\E"
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/kms/upload-empty-key/1796130224077662\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fkms%2Fupload-empty-key\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fkms%2Fupload-empty-key?generation=1796130224077662&alt=media\",\n  \"name\": \"conformance-tests/kms/upload-empty-key\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796130224077662\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"28\",\n  \"md5Hash\": \"4Ry4oYRPjP5uuZZsEjd+Gw==\",\n  \"crc32c\": \"jMmo+Q==\",\n  \"etag\": \"CN7257+ispgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:03:44.149Z\",\n  \"updated\": \"2026-12-01T13:03:44.149Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:03:44.149Z\",\n  \"timeFinalized\": \"2026-12-01T13:03:44.149Z\"\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "ETag" : "CN7257+ispgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg0OHp0Xuodz1Qptvqevpk5rE52ef5k5CekOKmgpOvtZoOB_V3XLg3w71wRS2GOSiKRB5FWzc58",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b4383b",
+      "Date" : "Tue, 01 Dec 2026 13:03:44 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "d4919cb7-12aa-4cac-bb5c-1baf62fd45e2",
+  "persistent" : true,
+  "insertionIndex" : 2026
+}

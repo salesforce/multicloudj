@@ -1,47 +1,48 @@
 {
-  "id" : "5b1152da-3900-4ee3-8132-45428c09e3f8",
+  "id" : "3f14212a-d903-48d1-9d1c-929e959a7015",
   "name" : "GcpBlobStoreIT_testUpload_happyPath-GET-40",
   "request" : {
-    "urlPath" : "/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fupload%2FhappyPath_ByteArray",
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
     "method" : "GET",
     "headers" : {
       "X-Query-Param-Count" : {
-        "equalTo" : "1"
+        "equalTo" : "3"
       }
     },
     "queryParameters" : {
-      "alt" : {
+      "maxResults" : {
         "hasExactly" : [ {
-          "equalTo" : "media"
+          "equalTo" : "1"
+        } ]
+      },
+      "prefix" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/upload/happyPath_InputStream"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
         } ]
       }
     }
   },
   "response" : {
     "status" : 200,
-    "base64Body" : "VGhpcyBpcyB0ZXN0IGRhdGE=",
+    "body" : "{\n  \"kind\": \"storage#objects\",\n  \"items\": [\n    {\n      \"kind\": \"storage#object\",\n      \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/upload/happyPath_InputStream/1796130375425265\",\n      \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fupload%2FhappyPath_InputStream\",\n      \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fupload%2FhappyPath_InputStream?generation=1796130375425265&alt=media\",\n      \"name\": \"conformance-tests/upload/happyPath_InputStream\",\n      \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n      \"generation\": \"1796130375425265\",\n      \"metageneration\": \"1\",\n      \"contentType\": \"application/octet-stream\",\n      \"storageClass\": \"STANDARD\",\n      \"size\": \"17\",\n      \"md5Hash\": \"cBu9S94e4E47BZb2OZTrrg==\",\n      \"crc32c\": \"E30mnQ==\",\n      \"etag\": \"CPG5/YejspgDEAE=\",\n      \"timeCreated\": \"2026-12-01T13:06:15.499Z\",\n      \"updated\": \"2026-12-01T13:06:15.499Z\",\n      \"timeStorageClassUpdated\": \"2026-12-01T13:06:15.499Z\",\n      \"timeFinalized\": \"2026-12-01T13:06:15.499Z\"\n    }\n  ]\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
-      "X-Goog-Generation" : "1779262034971493",
-      "Pragma" : "no-cache",
-      "Last-Modified" : "Wed, 20 May 2026 07:27:15 GMT",
-      "X-Goog-Metageneration" : "1",
-      "Date" : "Wed, 20 May 2026 07:27:15 GMT",
-      "X-Goog-Stored-Content-Encoding" : "identity",
-      "X-Goog-Hash" : "crc32c=E30mnQ==,md5=cBu9S94e4E47BZb2OZTrrg==",
-      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "COWWusyrx5QDEAE=",
-      "Content-Disposition" : "attachment",
-      "X-Goog-Storage-Class" : "STANDARD",
-      "X-GUploader-UploadID" : "AAVLpEhXRPRufecw_DH5r8X5Bu-rifqUUUklzbSiYXO4agUp2Rzeg9GHGqHPtCrEHc4y5EIS",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "X-GUploader-UploadID" : "AFy3sg2X8dOdfrnzH8SPe_tAhA2Lz0oHzlSo7ufYOCN1-hMKC38l58Hls_qLlsvcsMLg8J4",
       "Vary" : [ "Origin", "X-Origin" ],
-      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Stored-Content-Length" : "17",
-      "Content-Type" : "application/octet-stream"
+      "Expires" : "Tue, 01 Dec 2026 13:06:16 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b68b89",
+      "Date" : "Tue, 01 Dec 2026 13:06:16 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "5b1152da-3900-4ee3-8132-45428c09e3f8",
+  "uuid" : "3f14212a-d903-48d1-9d1c-929e959a7015",
   "persistent" : true,
-  "insertionIndex" : 1357
+  "insertionIndex" : 2367
 }

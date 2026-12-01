@@ -1,0 +1,48 @@
+{
+  "id" : "7a7a55fb-8836-4e75-a452-29be7d8c64a6",
+  "name" : "GcpBlobStoreIT_testBulkVersionedDelete_perObjectFailure_legalHold-POST-8",
+  "request" : {
+    "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o",
+    "method" : "POST",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      },
+      "uploadType" : {
+        "hasExactly" : [ {
+          "equalTo" : "multipart"
+        } ]
+      }
+    },
+    "bodyPatterns" : [ {
+      "matches" : "(?s)\\Q\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Length: 153\r\nContent-Type: application/json; charset=UTF-8\r\ncontent-transfer-encoding: binary\r\n\r\n{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"crc32c\":\"w2DZ3Q==\",\"metadata\":{},\"name\":\"conformance-tests/bulkDeleteByVersion/legalhold-free\"}\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Type: application/octet-stream\r\ncontent-transfer-encoding: binary\r\n\r\nper-object failure\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q--\r\n\\E"
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/bulkDeleteByVersion/legalhold-free/1796130289751726\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Flegalhold-free\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Flegalhold-free?generation=1796130289751726&alt=media\",\n  \"name\": \"conformance-tests/bulkDeleteByVersion/legalhold-free\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796130289751726\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"18\",\n  \"md5Hash\": \"vxOCjB/+cdEBUB3z8F2Zxg==\",\n  \"crc32c\": \"w2DZ3Q==\",\n  \"etag\": \"CK6tkN+ispgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:04:49.811Z\",\n  \"updated\": \"2026-12-01T13:04:49.811Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:04:49.811Z\",\n  \"timeFinalized\": \"2026-12-01T13:04:49.811Z\"\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "ETag" : "CK6tkN+ispgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg1nCiJk1byyqc9DuWOS-yuG_vNywd4b5nKMnPmvVZduuq_FNOwVpXOzVIf22-Ef-Su7x-sUFeg",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b538ae",
+      "Date" : "Tue, 01 Dec 2026 13:04:49 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "7a7a55fb-8836-4e75-a452-29be7d8c64a6",
+  "persistent" : true,
+  "insertionIndex" : 2157
+}

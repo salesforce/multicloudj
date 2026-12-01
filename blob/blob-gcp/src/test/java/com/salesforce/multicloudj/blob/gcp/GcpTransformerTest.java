@@ -805,6 +805,27 @@ class GcpTransformerTest {
   }
 
   @Test
+  void testGetBlobTargetOptions_KmsAndCreateIfAbsent() {
+    String kmsKeyId = "projects/my-project/locations/us-east1/keyRings/my-ring/cryptoKeys/my-key";
+    UploadRequest uploadRequest = UploadRequest.builder()
+        .withKey(TEST_KEY).withKmsKeyId(kmsKeyId).withCreateIfAbsent(true).build();
+
+    Storage.BlobTargetOption[] options = transformer.getBlobTargetOptions(uploadRequest);
+
+    assertEquals(2, options.length);
+    assertEquals(Storage.BlobTargetOption.kmsKeyName(kmsKeyId), options[0]);
+    assertEquals(Storage.BlobTargetOption.doesNotExist(), options[1]);
+  }
+
+  @Test
+  void testGetBlobTargetOptions_NoneSet() {
+    UploadRequest uploadRequest =
+        UploadRequest.builder().withKey(TEST_KEY).withKmsKeyId("").build();
+
+    assertEquals(0, transformer.getBlobTargetOptions(uploadRequest).length);
+  }
+
+  @Test
   void testGetBlobWriteOptions_CreateIfAbsentUsesGenerationMatchZero() {
     UploadRequest uploadRequest =
         UploadRequest.builder().withKey(TEST_KEY).withCreateIfAbsent(true).build();

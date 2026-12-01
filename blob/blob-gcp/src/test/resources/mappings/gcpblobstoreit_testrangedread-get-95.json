@@ -1,5 +1,5 @@
 {
-  "id" : "7e66b354-37d1-4303-a52a-c02a83ffac7c",
+  "id" : "b7414977-32e6-4f48-b616-70a6c2730ae1",
   "name" : "GcpBlobStoreIT_testRangedRead-GET-95",
   "request" : {
     "urlPath" : "/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2FtestRangedRead_unversioned",
@@ -17,39 +17,41 @@
       },
       "generation" : {
         "hasExactly" : [ {
-          "equalTo" : "1772658484901678"
+          "equalTo" : "1796130547866261"
         } ]
       }
     }
   },
   "response" : {
     "status" : 206,
-    "base64Body" : "VGhpcyBpcyB0ZQ==",
+    "base64Body" : "VGhpcyBpcyB0ZXN0IGRhdGEgZm9yIHRoZSByYW5nZWQgcmVhZCB0ZXN0IGZpbGU=",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
-      "X-Goog-Generation" : "1772658484901678",
-      "Content-Range" : "bytes 0-9/47",
+      "X-Goog-Generation" : "1796130547866261",
+      "Content-Range" : "bytes 0-46/47",
       "Pragma" : "no-cache",
-      "Last-Modified" : "Wed, 04 Mar 2026 21:08:04 GMT",
+      "Last-Modified" : "Tue, 01 Dec 2026 13:09:07 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b93b71",
       "X-Goog-Metageneration" : "1",
-      "Date" : "Wed, 04 Mar 2026 21:08:06 GMT",
+      "Date" : "Tue, 01 Dec 2026 13:09:12 GMT",
       "X-Goog-Stored-Content-Encoding" : "identity",
+      "X-Goog-Hash" : "crc32c=YmH3dA==",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "CK7us7qTh5MDEAE=",
+      "ETag" : "CJW1mtqjspgDEAE=",
       "Content-Disposition" : "attachment",
       "X-Goog-Storage-Class" : "STANDARD",
-      "X-GUploader-UploadID" : "AGQBYWz_EOBUa1aAbg46cNNAIoL7mVbwK3D418ewFn-fx8eaC8uJxWI_okLSAd35qONzpR9eynRksso",
+      "X-GUploader-UploadID" : "AFy3sg0HneG-sYtkQPCfdRTnM9rg30Vkb4Z0Wzx9j7BykIWUvfVeCVETDijgsuWYxKR3ewIS4kQiPjE",
       "Vary" : [ "Origin", "X-Origin" ],
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
       "X-Goog-Stored-Content-Length" : "47",
       "Content-Type" : "application/octet-stream"
     }
   },
-  "uuid" : "7e66b354-37d1-4303-a52a-c02a83ffac7c",
+  "uuid" : "b7414977-32e6-4f48-b616-70a6c2730ae1",
   "persistent" : true,
-  "scenarioName" : "scenario-16-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned",
-  "requiredScenarioState" : "Started",
-  "newScenarioState" : "scenario-16-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned-2",
-  "insertionIndex" : 853
+  "scenarioName" : "scenario-18-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned",
+  "requiredScenarioState" : "scenario-18-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned-6",
+  "newScenarioState" : "scenario-18-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned-7",
+  "insertionIndex" : 2757
 }

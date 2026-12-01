@@ -1,5 +1,5 @@
 {
-  "id" : "727cf81c-59e6-44f9-a655-50b6f7d90ce9",
+  "id" : "91e65b37-8491-4f74-af34-a293bd02942a",
   "name" : "GcpBlobStoreIT_testRangedReadWithKmsKey-GET-5",
   "request" : {
     "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fkms%2Franged-read",
@@ -19,24 +19,25 @@
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/kms/ranged-read/1772658417534422\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fkms%2Franged-read\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fkms%2Franged-read?generation=1772658417534422&alt=media\",\n  \"name\": \"conformance-tests/kms/ranged-read\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1772658417534422\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"51\",\n  \"md5Hash\": \"148SaEDsnL79UlK6jvfv1Q==\",\n  \"crc32c\": \"pKh0rA==\",\n  \"etag\": \"CNaLpJqTh5MDEAE=\",\n  \"kmsKeyName\": \"projects/substrate-sdk-gcp-poc1/locations/us/keyRings/chameleon-test/cryptoKeys/chameleon-test/cryptoKeyVersions/1\",\n  \"timeCreated\": \"2026-03-04T21:06:57.580Z\",\n  \"updated\": \"2026-03-04T21:06:57.580Z\",\n  \"timeStorageClassUpdated\": \"2026-03-04T21:06:57.580Z\",\n  \"timeFinalized\": \"2026-03-04T21:06:57.580Z\"\n}\n",
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/kms/ranged-read/1796130424925797\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fkms%2Franged-read\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fkms%2Franged-read?generation=1796130424925797&alt=media\",\n  \"name\": \"conformance-tests/kms/ranged-read\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796130424925797\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"51\",\n  \"md5Hash\": \"148SaEDsnL79UlK6jvfv1Q==\",\n  \"crc32c\": \"pKh0rA==\",\n  \"etag\": \"COXcyp+jspgDEAE=\",\n  \"kmsKeyName\": \"projects/substrate-sdk-gcp-poc1/locations/us/keyRings/chameleon-test/cryptoKeys/chameleon-test/cryptoKeyVersions/1\",\n  \"timeCreated\": \"2026-12-01T13:07:04.994Z\",\n  \"updated\": \"2026-12-01T13:07:04.994Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:07:04.994Z\",\n  \"timeFinalized\": \"2026-12-01T13:07:04.994Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "CNaLpJqTh5MDEAE=",
-      "X-GUploader-UploadID" : "AGQBYWxMdacSlxJjwqFIpMZb3MEHgKt5GzsvQ-Ij9YKkqDszaBAtPx6fDDLuXh04mjMXpHh0mUozRhE",
+      "ETag" : "COXcyp+jspgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg2EtmIIVVtPmBLYfQrnGnkbBuv1s6znRWtQuSkJoRY5AvB6K10lhcaWABS_m0-cwjt4wA-vpJk",
       "Vary" : [ "Origin", "X-Origin" ],
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
       "Pragma" : "no-cache",
-      "Date" : "Wed, 04 Mar 2026 21:06:59 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b7515b",
+      "Date" : "Tue, 01 Dec 2026 13:07:07 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "727cf81c-59e6-44f9-a655-50b6f7d90ce9",
+  "uuid" : "91e65b37-8491-4f74-af34-a293bd02942a",
   "persistent" : true,
   "scenarioName" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-kms-ranged-read",
-  "requiredScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-kms-ranged-read-4",
-  "newScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-kms-ranged-read-5",
-  "insertionIndex" : 638
+  "requiredScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-kms-ranged-read-3",
+  "newScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-kms-ranged-read-4",
+  "insertionIndex" : 2423
 }

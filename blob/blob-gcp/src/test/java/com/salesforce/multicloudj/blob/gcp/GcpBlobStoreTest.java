@@ -719,10 +719,10 @@ class GcpBlobStoreTest {
             .build();
 
     when(mockTransformer.toBlobInfo(uploadRequest)).thenReturn(mockBlobInfo);
-    when(mockTransformer.getBlobWriteOptions(uploadRequest))
-        .thenReturn(new Storage.BlobWriteOption[0]);
-    when(mockStorage.createFrom(
-        eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class)))
+    when(mockTransformer.getBlobTargetOptions(uploadRequest))
+        .thenReturn(new Storage.BlobTargetOption[0]);
+    when(mockStorage.create(
+        eq(mockBlobInfo), eq(TEST_CONTENT), any(Storage.BlobTargetOption[].class)))
         .thenReturn(mockBlob);
     when(mockTransformer.toUploadResponse(mockBlob)).thenReturn(expectedResponse);
 
@@ -731,9 +731,11 @@ class GcpBlobStoreTest {
 
     // Then
     assertEquals(expectedResponse, response);
-    verify(mockStorage).createFrom(
-        eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class));
-    // The response is built directly from createFrom's returned Blob; no follow-up get() is issued.
+    verify(mockStorage).create(
+        eq(mockBlobInfo), eq(TEST_CONTENT), any(Storage.BlobTargetOption[].class));
+    verify(mockStorage, never()).createFrom(
+        any(BlobInfo.class), any(InputStream.class), any(Storage.BlobWriteOption[].class));
+    // The response is built directly from create's returned Blob; no follow-up get() is issued.
     verify(mockStorage, never()).get(any(BlobId.class));
     verify(mockTransformer).toUploadResponse(mockBlob);
   }
@@ -3017,17 +3019,116 @@ class GcpBlobStoreTest {
     UploadRequest request = UploadRequest.builder().withKey(TEST_KEY).build();
 
     when(mockTransformer.toBlobInfo(request)).thenReturn(mockBlobInfo);
-    when(mockTransformer.getBlobWriteOptions(request)).thenReturn(new Storage.BlobWriteOption[0]);
-    when(mockStorage.createFrom(
-        eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class)))
+    when(mockTransformer.getBlobTargetOptions(request))
+        .thenReturn(new Storage.BlobTargetOption[0]);
+    when(mockStorage.create(
+        eq(mockBlobInfo), eq(emptyArray), any(Storage.BlobTargetOption[].class)))
         .thenReturn(mockBlob);
     when(mockTransformer.toUploadResponse(mockBlob)).thenReturn(mockUploadResponse);
 
     UploadResponse response = gcpBlobStore.doUpload(request, emptyArray);
 
     assertNotNull(response);
+    verify(mockStorage).create(
+        eq(mockBlobInfo), eq(emptyArray), any(Storage.BlobTargetOption[].class));
+  }
+
+  @Test
+  void testDoUpload_WithByteArray_ChecksumUsesCreateFrom() throws IOException {
+    UploadRequest request =
+        UploadRequest.builder().withKey(TEST_KEY).withChecksumValue("AAAAAA==").build();
+    when(mockTransformer.toBlobInfo(request)).thenReturn(mockBlobInfo);
+    when(mockTransformer.getBlobWriteOptions(request)).thenReturn(new Storage.BlobWriteOption[0]);
+    when(mockStorage.createFrom(
+        eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class)))
+        .thenReturn(mockBlob);
+    when(mockTransformer.toUploadResponse(mockBlob)).thenReturn(mockUploadResponse);
+
+    gcpBlobStore.doUpload(request, TEST_CONTENT);
+
     verify(mockStorage).createFrom(
         eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class));
+    verify(mockStorage, never()).create(
+        any(BlobInfo.class), any(byte[].class), any(Storage.BlobTargetOption[].class));
+  }
+
+  @Test
+  void testDoUpload_WithByteArray_AboveThresholdUsesCreateFrom() throws IOException {
+    byte[] large = new byte[GcpBlobStore.SINGLE_REQUEST_UPLOAD_MAX_BYTES + 1];
+    UploadRequest request = UploadRequest.builder().withKey(TEST_KEY).build();
+    when(mockTransformer.toBlobInfo(request)).thenReturn(mockBlobInfo);
+    when(mockTransformer.getBlobWriteOptions(request)).thenReturn(new Storage.BlobWriteOption[0]);
+    when(mockStorage.createFrom(
+        eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class)))
+        .thenReturn(mockBlob);
+    when(mockTransformer.toUploadResponse(mockBlob)).thenReturn(mockUploadResponse);
+
+    gcpBlobStore.doUpload(request, large);
+
+    verify(mockStorage).createFrom(
+        eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class));
+    verify(mockStorage, never()).create(
+        any(BlobInfo.class), any(byte[].class), any(Storage.BlobTargetOption[].class));
+  }
+
+  @Test
+  void testDoUpload_WithByteArray_AtThresholdUsesSingleRequest() {
+    byte[] atLimit = new byte[GcpBlobStore.SINGLE_REQUEST_UPLOAD_MAX_BYTES];
+    UploadRequest request = UploadRequest.builder().withKey(TEST_KEY).build();
+    when(mockTransformer.toBlobInfo(request)).thenReturn(mockBlobInfo);
+    when(mockTransformer.getBlobTargetOptions(request))
+        .thenReturn(new Storage.BlobTargetOption[0]);
+    when(mockStorage.create(
+        eq(mockBlobInfo), eq(atLimit), any(Storage.BlobTargetOption[].class)))
+        .thenReturn(mockBlob);
+    when(mockTransformer.toUploadResponse(mockBlob)).thenReturn(mockUploadResponse);
+
+    gcpBlobStore.doUpload(request, atLimit);
+
+    verify(mockStorage).create(
+        eq(mockBlobInfo), eq(atLimit), any(Storage.BlobTargetOption[].class));
+  }
+
+  @Test
+  void testDoUpload_WithInputStream_SmallDeclaredLengthUsesSingleRequest() {
+    UploadRequest request =
+        UploadRequest.builder().withKey(TEST_KEY).withContentLength(TEST_CONTENT.length).build();
+    when(mockTransformer.toBlobInfo(request)).thenReturn(mockBlobInfo);
+    when(mockTransformer.getBlobTargetOptions(request))
+        .thenReturn(new Storage.BlobTargetOption[0]);
+    when(mockStorage.create(
+        eq(mockBlobInfo), eq(TEST_CONTENT), any(Storage.BlobTargetOption[].class)))
+        .thenReturn(mockBlob);
+    when(mockTransformer.toUploadResponse(mockBlob)).thenReturn(mockUploadResponse);
+
+    gcpBlobStore.doUpload(request, new ByteArrayInputStream(TEST_CONTENT));
+
+    verify(mockStorage).create(
+        eq(mockBlobInfo), eq(TEST_CONTENT), any(Storage.BlobTargetOption[].class));
+  }
+
+  @Test
+  void testDoUpload_WithInputStream_UnderDeclaredLengthStreamsWholeContent() throws IOException {
+    byte[] large = new byte[GcpBlobStore.SINGLE_REQUEST_UPLOAD_MAX_BYTES + 10];
+    large[large.length - 1] = 42;
+    UploadRequest request = UploadRequest.builder().withKey(TEST_KEY).withContentLength(1).build();
+    when(mockTransformer.toBlobInfo(request)).thenReturn(mockBlobInfo);
+    when(mockTransformer.getBlobWriteOptions(request)).thenReturn(new Storage.BlobWriteOption[0]);
+    byte[][] sent = new byte[1][];
+    when(mockStorage.createFrom(
+        eq(mockBlobInfo), any(InputStream.class), any(Storage.BlobWriteOption[].class)))
+        .thenAnswer(
+            inv -> {
+              sent[0] = ((InputStream) inv.getArgument(1)).readAllBytes();
+              return mockBlob;
+            });
+    when(mockTransformer.toUploadResponse(mockBlob)).thenReturn(mockUploadResponse);
+
+    gcpBlobStore.doUpload(request, new ByteArrayInputStream(large));
+
+    assertArrayEquals(large, sent[0]);
+    verify(mockStorage, never()).create(
+        any(BlobInfo.class), any(byte[].class), any(Storage.BlobTargetOption[].class));
   }
 
   @Test

@@ -1,5 +1,5 @@
 {
-  "id" : "7b887c6f-97c9-44d1-8dec-5864b4dca69b",
+  "id" : "3bf35e71-d29a-4dae-9c47-a6558c185b2f",
   "name" : "GcpBlobStoreIT_testListBlobVersions_happy-POST-11",
   "request" : {
     "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o",
@@ -10,41 +10,39 @@
       }
     },
     "queryParameters" : {
-      "name" : {
+      "projection" : {
         "hasExactly" : [ {
-          "equalTo" : "conformance-tests/list-object-versions/exact-three-versions-blob"
+          "equalTo" : "full"
         } ]
       },
       "uploadType" : {
         "hasExactly" : [ {
-          "equalTo" : "resumable"
+          "equalTo" : "multipart"
         } ]
       }
     },
     "bodyPatterns" : [ {
-      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"metadata\":{},\"name\":\"conformance-tests/list-object-versions/exact-three-versions-blob\"}",
-      "ignoreArrayOrder" : true,
-      "ignoreExtraElements" : false
+      "matches" : "(?s)\\Q\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Length: 165\r\nContent-Type: application/json; charset=UTF-8\r\ncontent-transfer-encoding: binary\r\n\r\n{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"crc32c\":\"mt3y+A==\",\"metadata\":{},\"name\":\"conformance-tests/list-object-versions/exact-three-versions-blob\"}\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Type: application/octet-stream\r\ncontent-transfer-encoding: binary\r\n\r\narchived content v2\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q--\r\n\\E"
     } ]
   },
   "response" : {
     "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/list-object-versions/exact-three-versions-blob/1796130226927371\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Flist-object-versions%2Fexact-three-versions-blob\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Flist-object-versions%2Fexact-three-versions-blob?generation=1796130226927371&alt=media\",\n  \"name\": \"conformance-tests/list-object-versions/exact-three-versions-blob\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796130226927371\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"19\",\n  \"md5Hash\": \"q5eC3XUhA4UhiYn5gr5U6w==\",\n  \"crc32c\": \"mt3y+A==\",\n  \"etag\": \"CIvulcGispgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:03:47.038Z\",\n  \"updated\": \"2026-12-01T13:03:47.038Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:03:47.038Z\",\n  \"timeFinalized\": \"2026-12-01T13:03:47.038Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg250a9UHuXQWhY_UHBwG4MniGi0tzVRJcH0frxXOjikIqOnJclJbfmzTrvIPBqvVkCyUh28UC_p45wBEkfZKvP-fNHvUezfay_3dzITcHA",
+      "ETag" : "CIvulcGispgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg1wYAVAiNgoHBL-PMGW3fw7zzXD1F10Jzm1bshueuwZuJKNnMT37P3TeHNcTeK0-Hxlt8jQ-lU",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "Date" : "Wed, 04 Nov 2026 18:58:06 GMT",
-      "Location" : "https://storage.googleapis.com/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o?name=conformance-tests/list-object-versions/exact-three-versions-blob&uploadType=resumable&upload_id=AFy3sg250a9UHuXQWhY_UHBwG4MniGi0tzVRJcH0frxXOjikIqOnJclJbfmzTrvIPBqvVkCyUh28UC_p45wBEkfZKvP-fNHvUezfay_3dzITcHA",
-      "Content-Type" : "text/plain; charset=utf-8"
+      "X-Goog-Gcs-Base-Ts" : "1a231b44379",
+      "Date" : "Tue, 01 Dec 2026 13:03:47 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "7b887c6f-97c9-44d1-8dec-5864b4dca69b",
+  "uuid" : "3bf35e71-d29a-4dae-9c47-a6558c185b2f",
   "persistent" : true,
-  "scenarioName" : "scenario-2-upload-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o",
-  "requiredScenarioState" : "scenario-2-upload-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-3",
-  "insertionIndex" : 1442
+  "insertionIndex" : 2039
 }

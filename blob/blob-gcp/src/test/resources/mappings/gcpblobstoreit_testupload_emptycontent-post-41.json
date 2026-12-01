@@ -1,0 +1,48 @@
+{
+  "id" : "98ab502e-0c2c-4621-baa7-f6625ac93fce",
+  "name" : "GcpBlobStoreIT_testUpload_emptyContent-POST-41",
+  "request" : {
+    "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
+    "method" : "POST",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "name" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/upload/emptyContent_InputStream"
+        } ]
+      },
+      "uploadType" : {
+        "hasExactly" : [ {
+          "equalTo" : "resumable"
+        } ]
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket\",\"metadata\":{},\"name\":\"conformance-tests/upload/emptyContent_InputStream\"}",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : false
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg3qwjPTh46oe7wTK9yDzZg4Dyg8vSrdMhze3wsWHCxHGxZVXLwEyYrXeEVfsnGOMA-oPcze5UCHzTNKQRsC0N__bRSOLQYESbEzhjc53X8",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "Date" : "Tue, 01 Dec 2026 13:09:51 GMT",
+      "Location" : "https://storage.googleapis.com/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o?name=conformance-tests/upload/emptyContent_InputStream&uploadType=resumable&upload_id=AFy3sg3qwjPTh46oe7wTK9yDzZg4Dyg8vSrdMhze3wsWHCxHGxZVXLwEyYrXeEVfsnGOMA-oPcze5UCHzTNKQRsC0N__bRSOLQYESbEzhjc53X8",
+      "Content-Type" : "text/plain; charset=utf-8"
+    }
+  },
+  "uuid" : "98ab502e-0c2c-4621-baa7-f6625ac93fce",
+  "persistent" : true,
+  "insertionIndex" : 2849
+}

@@ -1,0 +1,42 @@
+{
+  "id" : "92dfb921-e255-482c-8d17-5e43333f82bd",
+  "name" : "GcpBlobStoreIT_testCopyFrom-GET-15",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-copyFrom",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "1"
+      }
+    },
+    "queryParameters" : {
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/blob-for-copyFrom/1796130332410846\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-copyFrom\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-copyFrom?generation=1796130332410846&alt=media\",\n  \"name\": \"conformance-tests/blob-for-copyFrom\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796130332410846\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"22\",\n  \"md5Hash\": \"cKK4lX0Hr2ZqrWCAxXanTQ==\",\n  \"crc32c\": \"A4WS2w==\",\n  \"etag\": \"CN6HvPOispgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:05:32.480Z\",\n  \"updated\": \"2026-12-01T13:05:32.480Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:05:32.480Z\",\n  \"timeFinalized\": \"2026-12-01T13:05:32.480Z\",\n  \"metadata\": {\n    \"key1\": \"value1\",\n    \"key2\": \"value2\"\n  }\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "ETag" : "CN6HvPOispgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg3OwvDUHeaXugnv5KXXQ73oxJDmODlRPXtEUHFpNNuhGyDx77qnVxuYVs_zhhsiwzBeTvYpQ9w",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Tue, 01 Dec 2026 13:05:36 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b5efbf",
+      "Date" : "Tue, 01 Dec 2026 13:05:36 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "92dfb921-e255-482c-8d17-5e43333f82bd",
+  "persistent" : true,
+  "scenarioName" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-blob-for-copyFrom",
+  "requiredScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-blob-for-copyFrom-2",
+  "newScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-blob-for-copyFrom-3",
+  "insertionIndex" : 2263
+}

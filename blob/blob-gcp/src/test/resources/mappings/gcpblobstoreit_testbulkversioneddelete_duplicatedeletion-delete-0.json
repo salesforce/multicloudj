@@ -1,5 +1,5 @@
 {
-  "id" : "99a9587d-739e-4211-abd9-a5eda0590e60",
+  "id" : "0a797f99-54a2-479a-8dca-866514ca2bdf",
   "name" : "GcpBlobStoreIT_testBulkVersionedDelete_duplicateDeletion-DELETE-0",
   "request" : {
     "url" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Fhappy8",
@@ -12,16 +12,16 @@
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg2lThzyrIP9YnSaT8oBFhIOdxq4PasblDmsB_OW0av-hO-urIfpFKuqKw39aB8JFThc2BCNbg",
+      "X-GUploader-UploadID" : "AFy3sg24zkin8FpZoU1_0lQbGJN3VcsEyAzTr7recmJXsTSqRo8sF1QtEvdb7YtWeKhh9tdYhYdnzYw",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a1a7ed383b",
-      "Date" : "Wed, 04 Nov 2026 18:58:23 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b8c394",
+      "Date" : "Tue, 01 Dec 2026 13:08:42 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "99a9587d-739e-4211-abd9-a5eda0590e60",
+  "uuid" : "0a797f99-54a2-479a-8dca-866514ca2bdf",
   "persistent" : true,
-  "insertionIndex" : 1494
+  "insertionIndex" : 2629
 }

@@ -106,6 +106,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URL;
@@ -144,6 +145,9 @@ import org.apache.http.impl.client.HttpClientBuilder;
 /** GCP implementation of BlobStore */
 @AutoService(AbstractBlobStore.class)
 public class GcpBlobStore extends AbstractBlobStore {
+
+  /** Uploads up to this size use a single multipart request instead of a resumable session. */
+  static final int SINGLE_REQUEST_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 
   private static final String OBJECT_KEY_DIRECTORY_PREFIX_REGEX = "^.*/";
 
@@ -207,10 +211,37 @@ public class GcpBlobStore extends AbstractBlobStore {
     }
   }
 
+  /** Small uploads without a caller checksum skip the resumable session (one RPC instead of 2+). */
+  private static boolean canUploadInSingleRequest(UploadRequest uploadRequest) {
+    // storage.create recomputes MD5/CRC32C itself, so a caller-supplied checksum needs createFrom.
+    return StringUtils.isEmpty(uploadRequest.getChecksumValue());
+  }
+
+  /** The client retries this request on transient errors only when createIfAbsent is set. */
+  private UploadResponse uploadInSingleRequest(UploadRequest uploadRequest, byte[] content) {
+    Blob blob =
+        storage.create(
+            transformer.toBlobInfo(uploadRequest),
+            content,
+            transformer.getBlobTargetOptions(uploadRequest));
+    return transformer.toUploadResponse(blob);
+  }
+
   @Override
   protected UploadResponse doUpload(UploadRequest uploadRequest, InputStream inputStream) {
     rejectUnsupportedChecksum(uploadRequest.getChecksumAlgorithm());
     try {
+      long declared = uploadRequest.getContentLength();
+      if (canUploadInSingleRequest(uploadRequest)
+          && declared > 0
+          && declared <= SINGLE_REQUEST_UPLOAD_MAX_BYTES) {
+        // One byte past the declared length detects a stream longer than declared.
+        byte[] head = inputStream.readNBytes((int) declared + 1);
+        if (head.length <= declared) {
+          return uploadInSingleRequest(uploadRequest, head);
+        }
+        inputStream = new SequenceInputStream(new ByteArrayInputStream(head), inputStream);
+      }
       // createFrom returns the committed Blob with server-populated generation, crc32c, and etag
       // already set, so the response can be built directly from it without a follow-up get().
       Blob blob =
@@ -227,6 +258,10 @@ public class GcpBlobStore extends AbstractBlobStore {
   @Override
   protected UploadResponse doUpload(UploadRequest uploadRequest, byte[] content) {
     rejectUnsupportedChecksum(uploadRequest.getChecksumAlgorithm());
+    if (canUploadInSingleRequest(uploadRequest)
+        && content.length <= SINGLE_REQUEST_UPLOAD_MAX_BYTES) {
+      return uploadInSingleRequest(uploadRequest, content);
+    }
     try {
       Blob blob =
           storage.createFrom(

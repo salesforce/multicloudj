@@ -1,0 +1,48 @@
+{
+  "id" : "86441cda-6c22-460d-8cf1-89e676e52845",
+  "name" : "GcpBlobStoreIT_testListPage_WithDelimiter_MultiPage-POST-13",
+  "request" : {
+    "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
+    "method" : "POST",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      },
+      "uploadType" : {
+        "hasExactly" : [ {
+          "equalTo" : "multipart"
+        } ]
+      }
+    },
+    "bodyPatterns" : [ {
+      "matches" : "(?s)\\Q\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Length: 143\r\nContent-Type: application/json; charset=UTF-8\r\ncontent-transfer-encoding: binary\r\n\r\n{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket\",\"crc32c\":\"hqBywA==\",\"metadata\":{},\"name\":\"conformance-tests/common-prefix-multipage/a/file.txt\"}\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Type: application/octet-stream\r\ncontent-transfer-encoding: binary\r\n\r\ntest\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q--\r\n\\E"
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/common-prefix-multipage/a/file.txt/1796130447122321\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fcommon-prefix-multipage%2Fa%2Ffile.txt\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fcommon-prefix-multipage%2Fa%2Ffile.txt?generation=1796130447122321&alt=media\",\n  \"name\": \"conformance-tests/common-prefix-multipage/a/file.txt\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796130447122321\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"4\",\n  \"md5Hash\": \"CY9rzUYh03PK3k6DJie09g==\",\n  \"crc32c\": \"hqBywA==\",\n  \"etag\": \"CJG/laqjspgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:07:27.192Z\",\n  \"updated\": \"2026-12-01T13:07:27.192Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:07:27.192Z\",\n  \"timeFinalized\": \"2026-12-01T13:07:27.192Z\"\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "ETag" : "CJG/laqjspgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg1ZmTkl377a9RyR8ZOZXklSXsyKKoQKpnBrsYEXvJxjocSnWZak7h1UDAx2YjK-K3UXPpKmGPs",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b79f74",
+      "Date" : "Tue, 01 Dec 2026 13:07:27 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "86441cda-6c22-460d-8cf1-89e676e52845",
+  "persistent" : true,
+  "insertionIndex" : 2491
+}

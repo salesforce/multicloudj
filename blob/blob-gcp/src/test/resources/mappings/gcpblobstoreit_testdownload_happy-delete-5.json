@@ -1,0 +1,29 @@
+{
+  "id" : "d701e844-0374-4f7f-8b2e-2852769f7856",
+  "name" : "GcpBlobStoreIT_testDownload_happy-DELETE-5",
+  "request" : {
+    "url" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fdownload_happy_versioned",
+    "method" : "DELETE"
+  },
+  "response" : {
+    "status" : 204,
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg3C903pyQETeJI1fv_3J80Q1SE6MZ87FRomCbvvVS6wL7yHYJwGK_7aLg-DqwtPyFcD09uoY6E",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b501fb",
+      "Date" : "Tue, 01 Dec 2026 13:04:35 GMT",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "d701e844-0374-4f7f-8b2e-2852769f7856",
+  "persistent" : true,
+  "scenarioName" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-download_happy_versioned",
+  "requiredScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-download_happy_versioned-3",
+  "newScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-download_happy_versioned-4",
+  "insertionIndex" : 2093
+}

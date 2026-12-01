@@ -50,6 +50,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -594,6 +595,16 @@ public class GcpTransformer {
       };
     }
     return new Storage.BlobTargetOption[0];
+  }
+
+  /** Target options for single-request uploads; checksum options have no BlobTargetOption form. */
+  public Storage.BlobTargetOption[] getBlobTargetOptions(UploadRequest uploadRequest) {
+    List<Storage.BlobTargetOption> options =
+        new ArrayList<>(Arrays.asList(getKmsTargetOptions(uploadRequest)));
+    if (uploadRequest.isCreateIfAbsent()) {
+      options.add(Storage.BlobTargetOption.doesNotExist());
+    }
+    return options.toArray(new Storage.BlobTargetOption[0]);
   }
 
   public Storage.BlobWriteOption[] getBlobWriteOptions(UploadRequest uploadRequest) {

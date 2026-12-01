@@ -1,0 +1,28 @@
+{
+  "id" : "45b091fd-01f0-4085-92ed-4d56ddf17574",
+  "name" : "GcpBlobStoreIT_testRangedRead-DELETE-72",
+  "request" : {
+    "url" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2FtestRangedRead_unversioned",
+    "method" : "DELETE"
+  },
+  "response" : {
+    "status" : 204,
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg37a7oP1FWytracgCamRzudlxkbLX0x-17eYJJtDcoLbtOJ3dcr5gtZTvokAxXgvyAv4fQTUQU",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b95ebd",
+      "Date" : "Tue, 01 Dec 2026 13:09:21 GMT",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "45b091fd-01f0-4085-92ed-4d56ddf17574",
+  "persistent" : true,
+  "scenarioName" : "scenario-12-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned",
+  "requiredScenarioState" : "scenario-12-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned-4",
+  "insertionIndex" : 2734
+}

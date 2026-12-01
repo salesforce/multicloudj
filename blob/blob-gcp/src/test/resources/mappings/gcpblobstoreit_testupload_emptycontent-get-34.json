@@ -1,0 +1,39 @@
+{
+  "id" : "d93c208e-3fca-46f5-be3a-8d6bfccc9271",
+  "name" : "GcpBlobStoreIT_testUpload_emptyContent-GET-34",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fupload%2FemptyContent_ByteArray",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "1"
+      }
+    },
+    "queryParameters" : {
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/upload/emptyContent_ByteArray/1796130594099414\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fupload%2FemptyContent_ByteArray\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fupload%2FemptyContent_ByteArray?generation=1796130594099414&alt=media\",\n  \"name\": \"conformance-tests/upload/emptyContent_ByteArray\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796130594099414\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"0\",\n  \"md5Hash\": \"1B2M2Y8AsgTpgAmY7PhCfg==\",\n  \"crc32c\": \"AAAAAA==\",\n  \"etag\": \"CNahoPCjspgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:09:54.171Z\",\n  \"updated\": \"2026-12-01T13:09:54.171Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:09:54.171Z\",\n  \"timeFinalized\": \"2026-12-01T13:09:54.171Z\"\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "ETag" : "CNahoPCjspgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg14uMlXm8h0NLO2aGQ501utmcFb6dOh1CHFBzBOLi_erjruNCwTc9DhydulK-cyu2HUPv8JVkk",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Tue, 01 Dec 2026 13:09:54 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b9def8",
+      "Date" : "Tue, 01 Dec 2026 13:09:54 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "d93c208e-3fca-46f5-be3a-8d6bfccc9271",
+  "persistent" : true,
+  "insertionIndex" : 2842
+}

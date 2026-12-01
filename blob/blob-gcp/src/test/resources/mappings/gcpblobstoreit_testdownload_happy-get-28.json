@@ -1,0 +1,44 @@
+{
+  "id" : "10560183-946f-415d-a80a-a1ec5c4e8439",
+  "name" : "GcpBlobStoreIT_testDownload_happy-GET-28",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fdownload_happy_unversioned",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "generation" : {
+        "hasExactly" : [ {
+          "equalTo" : "1796130264800800"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/download_happy_unversioned/1796130264800800\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fdownload_happy_unversioned\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fdownload_happy_unversioned?generation=1796130264800800&alt=media\",\n  \"name\": \"conformance-tests/download_happy_unversioned\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796130264800800\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"17\",\n  \"md5Hash\": \"cBu9S94e4E47BZb2OZTrrg==\",\n  \"crc32c\": \"E30mnQ==\",\n  \"etag\": \"CKC8ndOispgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:04:24.871Z\",\n  \"updated\": \"2026-12-01T13:04:24.871Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:04:24.871Z\",\n  \"timeFinalized\": \"2026-12-01T13:04:24.871Z\"\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "ETag" : "CKC8ndOispgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg2XhR70IlTFXXT9wZZ7OO1fi0o5Zvven1z2h6GLHeEc06ZkTxSdnt659RPvkAYxMpc-duzaSY4",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Tue, 01 Dec 2026 13:04:25 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b4d89c",
+      "Date" : "Tue, 01 Dec 2026 13:04:25 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "10560183-946f-415d-a80a-a1ec5c4e8439",
+  "persistent" : true,
+  "insertionIndex" : 2116
+}

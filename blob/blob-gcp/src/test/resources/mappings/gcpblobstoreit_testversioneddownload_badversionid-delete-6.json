@@ -1,0 +1,29 @@
+{
+  "id" : "a20ebe19-1ae4-45da-ae5c-17820d73fb97",
+  "name" : "GcpBlobStoreIT_testVersionedDownload_badVersionId-DELETE-6",
+  "request" : {
+    "url" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fversioned_download_bad_versionId_versioned",
+    "method" : "DELETE"
+  },
+  "response" : {
+    "status" : 204,
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg2cEqhC2bYfzO5L7IxjLW39tuVZ7730hsjkepMgCh_a5mtBonsDLL2UCp2HLzUgiF2ytr_39_0",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b6513f",
+      "Date" : "Tue, 01 Dec 2026 13:06:01 GMT",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "a20ebe19-1ae4-45da-ae5c-17820d73fb97",
+  "persistent" : true,
+  "scenarioName" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-versioned_download_bad_versionId_versioned",
+  "requiredScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-versioned_download_bad_versionId_versioned-2",
+  "newScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-versioned_download_bad_versionId_versioned-3",
+  "insertionIndex" : 2309
+}

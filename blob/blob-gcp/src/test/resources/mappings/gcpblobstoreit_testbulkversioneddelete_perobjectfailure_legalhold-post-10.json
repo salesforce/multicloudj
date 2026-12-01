@@ -1,0 +1,48 @@
+{
+  "id" : "086d4f76-6be0-4822-84fc-8b9677a25ba4",
+  "name" : "GcpBlobStoreIT_testBulkVersionedDelete_perObjectFailure_legalHold-POST-10",
+  "request" : {
+    "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o",
+    "method" : "POST",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "name" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/bulkDeleteByVersion/legalhold-held"
+        } ]
+      },
+      "uploadType" : {
+        "hasExactly" : [ {
+          "equalTo" : "resumable"
+        } ]
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"crc32c\":\"w2DZ3Q==\",\"metadata\":{},\"name\":\"conformance-tests/bulkDeleteByVersion/legalhold-held\",\"temporaryHold\":true}",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : false
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg1yFlggQTCc2ggfnfb7CayH4a6B9ncywUM-9-Ck6a4wXR-RCvj2cHnd4fk4GZ07qpJDWHIiojMjA7pfRnMEQzyNlK9P1OuO4JGvEr_cBzc",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "Date" : "Tue, 01 Dec 2026 13:04:48 GMT",
+      "Location" : "https://storage.googleapis.com/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o?name=conformance-tests/bulkDeleteByVersion/legalhold-held&uploadType=resumable&upload_id=AFy3sg1yFlggQTCc2ggfnfb7CayH4a6B9ncywUM-9-Ck6a4wXR-RCvj2cHnd4fk4GZ07qpJDWHIiojMjA7pfRnMEQzyNlK9P1OuO4JGvEr_cBzc",
+      "Content-Type" : "text/plain; charset=utf-8"
+    }
+  },
+  "uuid" : "086d4f76-6be0-4822-84fc-8b9677a25ba4",
+  "persistent" : true,
+  "insertionIndex" : 2159
+}

@@ -1,0 +1,53 @@
+{
+  "id" : "381d0433-6eb4-4161-b8bc-5c1507c1b0cb",
+  "name" : "GcpBlobStoreIT_testDownload_happy-GET-7",
+  "request" : {
+    "urlPath" : "/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fdownload_happy_versioned",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "alt" : {
+        "hasExactly" : [ {
+          "equalTo" : "media"
+        } ]
+      },
+      "generation" : {
+        "hasExactly" : [ {
+          "equalTo" : "1796130274145150"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "base64Body" : "VGhpcyBpcyB0ZXN0IGRhdGE=",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "X-Goog-Generation" : "1796130274145150",
+      "Pragma" : "no-cache",
+      "Last-Modified" : "Tue, 01 Dec 2026 13:04:34 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a231b4fe90",
+      "X-Goog-Metageneration" : "1",
+      "Date" : "Tue, 01 Dec 2026 13:04:34 GMT",
+      "X-Goog-Stored-Content-Encoding" : "identity",
+      "X-Goog-Hash" : "crc32c=E30mnQ==,md5=cBu9S94e4E47BZb2OZTrrg==",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "ETag" : "CP7m19eispgDEAE=",
+      "Content-Disposition" : "attachment",
+      "X-Goog-Storage-Class" : "STANDARD",
+      "X-GUploader-UploadID" : "AFy3sg3F0V76W2A6QV0qDU1ZlDPKNXfEO0WUdcx7pzFlEaJxV2ErH7Dbb-ROteR5y2x0Uny38kEXq0s",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Stored-Content-Length" : "17",
+      "Content-Type" : "application/octet-stream"
+    }
+  },
+  "uuid" : "381d0433-6eb4-4161-b8bc-5c1507c1b0cb",
+  "persistent" : true,
+  "insertionIndex" : 2095
+}
