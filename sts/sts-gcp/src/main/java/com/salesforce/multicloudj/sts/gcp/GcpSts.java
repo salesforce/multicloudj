@@ -37,8 +37,11 @@ import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.GcpConstants;
+import com.salesforce.multicloudj.common.gcp.GcpRequestTelemetryHttpTransport;
 import com.salesforce.multicloudj.common.gcp.GcpRetryClassifier;
+import com.salesforce.multicloudj.common.observability.RequestTelemetry;
 import com.salesforce.multicloudj.sts.driver.AbstractSts;
+import com.salesforce.multicloudj.sts.driver.StsSpanNames;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
 import com.salesforce.multicloudj.sts.model.AssumedRoleRequest;
 import com.salesforce.multicloudj.sts.model.CallerIdentity;
@@ -123,11 +126,12 @@ public class GcpSts extends AbstractSts {
 
   /**
    * Initializes the HTTP transport factory if any proxy settings or a per-attempt timeout are
-   * provided. The factory carries impersonation, downscoping and token-exchange requests, and the
-   * token refreshes of application-default credentials this class loads itself (see {@link
-   * #withTransport}). Caller-supplied credentials keep the transport they were created with.
+   * provided, or request telemetry is enabled. The factory carries impersonation, downscoping and
+   * token-exchange requests, and the token refreshes of application-default credentials this class
+   * loads itself (see {@link #withTransport}). Caller-supplied credentials keep the transport they
+   * were created with, so their token refreshes are not recorded.
    *
-   * @param builder The builder containing proxy and retry configuration
+   * @param builder The builder containing proxy, retry and tracing configuration
    */
   private void initializeHttpTransportFactory(Builder builder) {
     if (builder.getProxyEndpoint() != null
@@ -135,6 +139,19 @@ public class GcpSts extends AbstractSts {
         || builder.getUseEnvironmentVariableProxyValues() != null
         || attemptTimeoutMillis(builder) != null) {
       this.httpTransportFactory = buildHttpTransportFactory(builder);
+    }
+
+    RequestTelemetry telemetry =
+        new RequestTelemetry(builder.getTracingPolicy(), StsSpanNames.SDK_SERVICE, getProviderId());
+    if (telemetry.isEnabled()) {
+      HttpTransportFactory base = this.httpTransportFactory;
+      if (base == null) {
+        // google-auth-library's own default is a shared NetHttpTransport; one is created here so
+        // the same requests can be wrapped.
+        HttpTransport defaultTransport = new NetHttpTransport();
+        base = () -> defaultTransport;
+      }
+      this.httpTransportFactory = GcpRequestTelemetryHttpTransport.wrap(base, telemetry);
     }
   }
 

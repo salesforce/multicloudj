@@ -3,8 +3,11 @@ package com.salesforce.multicloudj.sts.client;
 import com.google.common.collect.ImmutableSet;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.observability.MultiCloudJLogger;
+import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.driver.AbstractSts;
+import com.salesforce.multicloudj.sts.driver.StsSpanNames;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
 import com.salesforce.multicloudj.sts.model.AssumedRoleRequest;
 import com.salesforce.multicloudj.sts.model.CallerIdentity;
@@ -13,6 +16,7 @@ import com.salesforce.multicloudj.sts.model.GetCallerIdentityRequest;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.net.URI;
 import java.util.ServiceLoader;
+import java.util.function.Supplier;
 
 /**
  * StsClient class in the Portable Client for interacting with Security Token Service (STS) in a
@@ -20,6 +24,7 @@ import java.util.ServiceLoader;
  */
 public class StsClient {
   protected AbstractSts sts;
+  private final MultiCloudJLogger multiCloudJLogger;
 
   /**
    * Constructor for StsClient with StsBuilder.
@@ -27,7 +32,20 @@ public class StsClient {
    * @param sts The abstract used to back this client for implementation.
    */
   protected StsClient(AbstractSts sts) {
+    this(sts, null);
+  }
+
+  /**
+   * Constructor for StsClient with a tracing policy.
+   *
+   * @param sts The abstract used to back this client for implementation.
+   * @param tracingPolicy The per-client tracing policy, or null to use the global default.
+   */
+  protected StsClient(AbstractSts sts, TracingPolicy tracingPolicy) {
     this.sts = sts;
+    this.multiCloudJLogger =
+        new MultiCloudJLogger(
+            tracingPolicy, StsSpanNames.SDK_SERVICE, sts != null ? sts.getProviderId() : null);
   }
 
   /**
@@ -94,11 +112,7 @@ public class StsClient {
    * @return The StsCredentials for the assumed role.
    */
   public StsCredentials getAssumeRoleCredentials(AssumedRoleRequest request) {
-    try {
-      return this.sts.assumeRole(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return trace(StsSpanNames.ASSUME_ROLE, () -> this.sts.assumeRole(request));
   }
 
   /**
@@ -107,11 +121,7 @@ public class StsClient {
    * @return The CallerIdentity.
    */
   public CallerIdentity getCallerIdentity() {
-    try {
-      return getCallerIdentity(GetCallerIdentityRequest.builder().build());
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return getCallerIdentity(GetCallerIdentityRequest.builder().build());
   }
 
   /**
@@ -120,11 +130,7 @@ public class StsClient {
    * @return The CallerIdentity.
    */
   public CallerIdentity getCallerIdentity(GetCallerIdentityRequest request) {
-    try {
-      return this.sts.getCallerIdentity(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return trace(StsSpanNames.GET_CALLER_IDENTITY, () -> this.sts.getCallerIdentity(request));
   }
 
   /**
@@ -134,11 +140,7 @@ public class StsClient {
    * @return The StsCredentials containing the access token.
    */
   public StsCredentials getAccessToken(GetAccessTokenRequest request) {
-    try {
-      return this.sts.getAccessToken(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return trace(StsSpanNames.GET_ACCESS_TOKEN, () -> this.sts.getAccessToken(request));
   }
 
   /**
@@ -149,11 +151,27 @@ public class StsClient {
    */
   public StsCredentials getAssumeRoleWithWebIdentityCredentials(
       AssumeRoleWebIdentityRequest request) {
-    try {
-      return this.sts.assumeRoleWithWebIdentity(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return trace(
+        StsSpanNames.ASSUME_ROLE_WITH_WEB_IDENTITY,
+        () -> this.sts.assumeRoleWithWebIdentity(request));
+  }
+
+  /**
+   * Runs an operation inside its operation span. Provider exceptions are mapped inside the span so
+   * the span records the exception the caller receives.
+   */
+  private <T> T trace(String operationName, Supplier<T> operation) {
+    return multiCloudJLogger.traceOperation(
+        operationName,
+        null,
+        null,
+        ctx -> {
+          try {
+            return operation.get();
+          } catch (Throwable t) {
+            throw this.sts.mapException(t);
+          }
+        });
   }
 
   /** Builder class for StsClient. */
@@ -244,13 +262,26 @@ public class StsClient {
     }
 
     /**
+     * Sets the per-client tracing policy. It controls the operation span around each public call
+     * and the telemetry recorded for every network request the provider SDK sends. Resolution
+     * order is per-client &gt; global default &gt; {@link TracingPolicy#DISABLED}.
+     *
+     * @param tracingPolicy The tracing policy, or null to use the global default.
+     * @return This StsBuilder instance.
+     */
+    public StsBuilder withTracingPolicy(TracingPolicy tracingPolicy) {
+      this.stsBuilder.withTracingPolicy(tracingPolicy);
+      return this;
+    }
+
+    /**
      * Builds and returns an StsClient instance.
      *
      * @return A new StsClient instance.
      */
     public StsClient build() {
       this.sts = this.stsBuilder.build();
-      return new StsClient(this.sts);
+      return new StsClient(this.sts, this.stsBuilder.getTracingPolicy());
     }
   }
 }

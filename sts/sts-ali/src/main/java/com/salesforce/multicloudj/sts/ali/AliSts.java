@@ -28,8 +28,10 @@ import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.common.observability.RequestTelemetry;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.driver.AbstractSts;
+import com.salesforce.multicloudj.sts.driver.StsSpanNames;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
 import com.salesforce.multicloudj.sts.model.AssumedRoleRequest;
 import com.salesforce.multicloudj.sts.model.CallerIdentity;
@@ -93,7 +95,11 @@ public class AliSts extends AbstractSts {
     // every request with MissingAccessKeyId. DefaultCredentialsProvider resolves — and refreshes —
     // per request across system properties, env vars (long-term AK/SK), OIDC/RRSA (re-reads the
     // token file), profile file, and ECS instance RAM role.
-    this.stsClient = new DefaultAcsClient(clientProfile, buildCredentialsProvider());
+    IAcsClient client = new DefaultAcsClient(clientProfile, buildCredentialsProvider());
+    RequestTelemetry telemetry =
+        new RequestTelemetry(builder.getTracingPolicy(), StsSpanNames.SDK_SERVICE, getProviderId());
+    this.stsClient =
+        telemetry.isEnabled() ? new AliRequestTelemetryAcsClient(client, telemetry) : client;
     this.retryPolicy = retryConfig != null ? toRetryPolicy(retryConfig) : null;
     this.attemptTimeoutMillis = toAttemptTimeoutMillis(retryConfig);
   }
