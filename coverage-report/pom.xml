@@ -25,6 +25,11 @@
             <artifactId>dbcredentials-aws</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.salesforce.multicloudj</groupId>
+            <artifactId>dbcredentials-gcp</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <!-- Common modules -->
         <dependency>
