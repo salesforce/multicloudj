@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.sts.driver;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.common.provider.Provider;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
@@ -145,6 +146,7 @@ public abstract class AbstractSts implements Provider {
     @Getter protected Boolean useSystemPropertyProxyValues;
     @Getter protected Boolean useEnvironmentVariableProxyValues;
     @Getter protected RetryConfig retryConfig;
+    @Getter protected TracingPolicy tracingPolicy;
     protected String providerId;
 
     /**
@@ -223,6 +225,19 @@ public abstract class AbstractSts implements Provider {
         retryConfig.validate();
       }
       this.retryConfig = retryConfig;
+      return self();
+    }
+
+    /**
+     * Sets the per-client tracing policy. It controls the operation span around each public call
+     * and the telemetry recorded for every network request the provider SDK sends. Resolution
+     * order is per-client &gt; global default &gt; {@link TracingPolicy#DISABLED}.
+     *
+     * @param tracingPolicy The tracing policy, or null to use the global default.
+     * @return This Builder instance.
+     */
+    public T withTracingPolicy(TracingPolicy tracingPolicy) {
+      this.tracingPolicy = tracingPolicy;
       return self();
     }
 
