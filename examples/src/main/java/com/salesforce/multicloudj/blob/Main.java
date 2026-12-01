@@ -58,6 +58,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -734,6 +735,81 @@ public class Main {
     client.setTags("blob-key", tags);
   }
 
+  /** Runs a live tag-removal check and cleans up its generated object. */
+  public static void deleteTags() throws Exception {
+    deleteTags(false);
+  }
+
+  private static void deleteTags(boolean keepObject) throws Exception {
+    String key = "examples/delete-tags/" + UUID.randomUUID() + ".txt";
+    byte[] content = "deleteTags live example content".getBytes(StandardCharsets.UTF_8);
+    Map<String, String> metadata = Map.of("owner", "sdk-example", "purpose", "keep-metadata");
+    Map<String, String> tags = Map.of("team", "sdk", "environment", "example");
+
+    try (BucketClient client = getBucketClient(getProvider())) {
+      boolean uploaded = false;
+      try {
+        getLogger().info("deleteTags live check: provider={}, bucket={}, key={}",
+            getProvider(), AppConfig.get("blob.bucket"), key);
+        UploadRequest request = new UploadRequest.Builder()
+            .withKey(key)
+            .withContentLength(content.length)
+            .withMetadata(metadata)
+            .withTags(tags)
+            .withCreateIfAbsent(true)
+            .build();
+        client.upload(request, content);
+        uploaded = true;
+
+        Map<String, String> tagsBefore = client.getTags(key);
+        getLogger().info("Before deleteTags: tags={}, metadata={}",
+            tagsBefore, client.getMetadata(key, null).getMetadata());
+        if (!tags.equals(tagsBefore)) {
+          throw new IllegalStateException("Uploaded tags did not match: " + tagsBefore);
+        }
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+          client.deleteTags(key);
+          Map<String, String> tagsAfter = client.getTags(key);
+          BlobMetadata metadataAfter = client.getMetadata(key, null);
+          if (!tagsAfter.isEmpty()) {
+            throw new IllegalStateException("Tags remained after deleteTags: " + tagsAfter);
+          }
+          if (metadataAfter.getMetadata() == null
+              || !metadataAfter.getMetadata().entrySet().containsAll(metadata.entrySet())) {
+            throw new IllegalStateException(
+                "User metadata changed after deleteTags: " + metadataAfter.getMetadata());
+          }
+          ByteArrayOutputStream downloaded = new ByteArrayOutputStream();
+          client.download(new DownloadRequest.Builder().withKey(key).build(), downloaded);
+          if (!Arrays.equals(content, downloaded.toByteArray())) {
+            throw new IllegalStateException("Object content changed after deleteTags");
+          }
+          getLogger().info("deleteTags attempt {}: PASS; tags={}, metadata={}",
+              attempt, tagsAfter, metadataAfter.getMetadata());
+        }
+
+        try {
+          client.deleteTags(key + "-missing");
+          throw new IllegalStateException("deleteTags accepted a missing object");
+        } catch (ResourceNotFoundException expected) {
+          getLogger().info("deleteTags missing-object check: PASS");
+        }
+      } finally {
+        if (uploaded) {
+          if (keepObject) {
+            getLogger().info("Retained object for console inspection: bucket={}, key={}",
+                AppConfig.get("blob.bucket"), key);
+          } else {
+            client.delete(key, null);
+            getLogger().info("Deleted example object: {}", key);
+          }
+        }
+      }
+    }
+    getLogger().info("deleteTags live check: PASS");
+  }
+
   /**
    * Marks an object for lifecycle-based expiration using the reserved {@code expiration-days} tag.
    *
@@ -1288,8 +1364,22 @@ public class Main {
    *
    * <p>Pass {@code presign-session} as the first argument to run only the session-credentials
    * presign check ({@link #presignWithSessionCredentials()}) instead.
+   * Pass {@code delete-tags} to verify tag removal while preserving metadata and content;
+   * add {@code --keep-object} to retain the generated object for console inspection.
    */
   public static void main(String[] args) {
+    if (args.length > 0 && "delete-tags".equals(args[0])) {
+      if (args.length > 2 || (args.length == 2 && !"--keep-object".equals(args[1]))) {
+        throw new IllegalArgumentException("Usage: delete-tags [--keep-object]");
+      }
+      try {
+        deleteTags(args.length == 2);
+      } catch (Exception e) {
+        getLogger().error("deleteTags live check: FAIL", e);
+        System.exit(1);
+      }
+      return;
+    }
     if (args.length > 0 && "presign-session".equals(args[0])) {
       runPresignWithSessionCredentials();
       return;
