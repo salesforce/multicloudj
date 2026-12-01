@@ -130,6 +130,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
@@ -516,12 +517,12 @@ public class GcpBlobStore extends AbstractBlobStore {
         objects.stream()
             .map(obj -> transformer.toBlobId(bucket, obj.getKey(), obj.getVersionId()))
             .collect(Collectors.toList());
-    List<BlobId> absent = new ArrayList<>();
-    List<ItemFailure> failures = deleteBatch(blobIds, absent);
+    AtomicBoolean anyAbsent = new AtomicBoolean();
+    List<ItemFailure> failures = deleteBatch(blobIds, anyAbsent);
     // A missing bucket makes every item report false, so probe only when something was absent.
     // The probe uses a key from the batch, not the bucket root: prefix-scoped credentials can
     // list only under their allowed prefix, and every key the caller deletes is inside that scope.
-    if (!absent.isEmpty()) {
+    if (anyAbsent.get()) {
       validateBucketExists(objects.iterator().next().getKey());
     }
     if (!failures.isEmpty()) {
@@ -537,9 +538,9 @@ public class GcpBlobStore extends AbstractBlobStore {
    * The client splits the batch into multiple HTTP requests when it exceeds the per-request call
    * limit.
    *
-   * @param absent if non-null, receives the blobs the batch reported as not existing
+   * @param anyAbsent if non-null, set when the batch reports any blob as not existing
    */
-  private List<ItemFailure> deleteBatch(List<BlobId> blobIds, List<BlobId> absent) {
+  private List<ItemFailure> deleteBatch(List<BlobId> blobIds, AtomicBoolean anyAbsent) {
     List<ItemFailure> failures = new ArrayList<>();
     if (blobIds.isEmpty()) {
       return failures;
@@ -552,8 +553,8 @@ public class GcpBlobStore extends AbstractBlobStore {
               new BatchResult.Callback<Boolean, StorageException>() {
                 @Override
                 public void success(Boolean deleted) {
-                  if (absent != null && !Boolean.TRUE.equals(deleted)) {
-                    absent.add(blobId);
+                  if (anyAbsent != null && !Boolean.TRUE.equals(deleted)) {
+                    anyAbsent.set(true);
                   }
                 }
 
