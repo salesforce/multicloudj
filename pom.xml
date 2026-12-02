@@ -70,7 +70,7 @@
         <reactive-streams.version>1.0.4</reactive-streams.version>
         <eventstream.version>1.0.1</eventstream.version>
         <jmh.version>1.37</jmh.version>
-        <netty.version>4.1.136.Final</netty.version>
+        <netty.version>4.2.21.Final</netty.version>
         <jackson.version>2.19.0</jackson.version>
         <aws-sdk.version>2.59.9</aws-sdk.version>
         <commons-codec.version>1.16.0</commons-codec.version>
