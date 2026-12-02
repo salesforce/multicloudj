@@ -98,6 +98,11 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   }
 
   CredentialsRefresher(
+      Supplier<StsCredentials> supplier, Duration refreshInterval, Duration refreshWaitTimeout) {
+    this(supplier, refreshInterval, refreshWaitTimeout, Clock.systemUTC());
+  }
+
+  CredentialsRefresher(
       Supplier<StsCredentials> supplier,
       Duration refreshInterval,
       Duration refreshWaitTimeout,

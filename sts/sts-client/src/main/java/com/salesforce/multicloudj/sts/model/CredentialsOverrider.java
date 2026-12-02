@@ -1,7 +1,6 @@
 package com.salesforce.multicloudj.sts.model;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
@@ -56,8 +55,7 @@ public class CredentialsOverrider {
             : new CredentialsRefresher(
                 builder.sessionCredentialsSupplier,
                 builder.refreshInterval,
-                builder.refreshWaitTimeout,
-                Clock.systemUTC());
+                builder.refreshWaitTimeout);
   }
 
   /**
