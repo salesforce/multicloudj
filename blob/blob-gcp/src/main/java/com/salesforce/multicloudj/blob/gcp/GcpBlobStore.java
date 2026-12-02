@@ -1056,6 +1056,12 @@ public class GcpBlobStore extends AbstractBlobStore {
                   .setTarget(target, options)
                   .build())
           .getResult();
+      // Versioned buckets retain the source after replacement. Delete only that generation,
+      // after the rewrite completes; an already absent source is a successful cleanup.
+      storage.delete(
+          blob.getBlobId(),
+          Storage.BlobSourceOption.generationMatch(blob.getGeneration()),
+          Storage.BlobSourceOption.metagenerationMatch(blob.getMetageneration()));
     } else {
       storage.update(
           updated,

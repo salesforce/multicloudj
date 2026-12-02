@@ -741,6 +741,8 @@ public class BucketClient implements AutoCloseable {
    * expiration marker may be postponed to a far-future timestamp when it cannot be removed.
    * Other bucket lifecycle rules remain applicable. Updating the marker may rewrite the object,
    * creating a new version with a new creation time and requiring permission to replace it.
+   * A rewrite removes its source version after completion. If source cleanup fails, the operation
+   * reports the failure even though the replacement may already exist.
    *
    * @param key Name of the blob to set tags on
    * @param tags The tags to set

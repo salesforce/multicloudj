@@ -1,0 +1,55 @@
+{
+  "id" : "3b254b31-d5ad-4082-a30f-3cc84d134d7b",
+  "name" : "GcpBlobStoreIT_testTagging_rewriteDeletesSourceGeneration-POST-24",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-single",
+    "method" : "POST",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "ifGenerationMatch" : {
+        "hasExactly" : [ {
+          "equalTo" : "1796243282983997"
+        } ]
+      },
+      "ifMetagenerationMatch" : {
+        "hasExactly" : [ {
+          "equalTo" : "2"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"customTime\":\"2027-01-31T20:28:03.041Z\",\"generation\":\"1796243282983997\",\"metadata\":{\"gcp-tag-expiration-days\":\"60\"},\"name\":\"conformance-tests/tag-rewrite-cleanup-single\"}",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : false
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/tag-rewrite-cleanup-single/1796243282983997\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-single\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-single?generation=1796243282983997&alt=media\",\n  \"name\": \"conformance-tests/tag-rewrite-cleanup-single\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796243282983997\",\n  \"metageneration\": \"3\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"15\",\n  \"md5Hash\": \"+v8JrcMya52pUPfbOZxnvQ==\",\n  \"crc32c\": \"wUbkaA==\",\n  \"etag\": \"CL34v9bHtZgDEAM=\",\n  \"timeCreated\": \"2026-12-02T20:28:03.041Z\",\n  \"updated\": \"2026-12-02T20:28:04.212Z\",\n  \"timeStorageClassUpdated\": \"2026-12-02T20:28:03.041Z\",\n  \"customTime\": \"2027-01-31T20:28:03.041Z\",\n  \"timeFinalized\": \"2026-12-02T20:28:03.041Z\",\n  \"metadata\": {\n    \"owner\": \"preserve\",\n    \"gcp-tag-expiration-days\": \"60\"\n  }\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "ETag" : "CL34v9bHtZgDEAM=",
+      "X-GUploader-UploadID" : "AFy3sg3_uLU6DsWOgdBwWu2-9Ck50LtAfT99XeEtav3nHQbKyDevyZQfFzilCLrtXdcLpV0TPpgOa00",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a23871610d",
+      "Date" : "Wed, 02 Dec 2026 20:28:04 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "3b254b31-d5ad-4082-a30f-3cc84d134d7b",
+  "persistent" : true,
+  "insertionIndex" : 1601
+}

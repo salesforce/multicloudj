@@ -1,0 +1,48 @@
+{
+  "id" : "bfafb9f9-0c73-41e2-ab3e-15dd9c6ac656",
+  "name" : "GcpBlobStoreIT_testTagging_rewritePreservesOlderHistory-DELETE-17",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-history",
+    "method" : "DELETE",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "generation" : {
+        "hasExactly" : [ {
+          "equalTo" : "1796243320367270"
+        } ]
+      },
+      "ifGenerationMatch" : {
+        "hasExactly" : [ {
+          "equalTo" : "1796243320367270"
+        } ]
+      },
+      "ifMetagenerationMatch" : {
+        "hasExactly" : [ {
+          "equalTo" : "4"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 204,
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg0H6cNt-nOgZHR5oEKfxclTg_XM_3XUXf2YlzEYOF9s4ssBi4WhqQV6ah_OUuQ6OnRxB1P18ls",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a23871fb73",
+      "Date" : "Wed, 02 Dec 2026 20:28:43 GMT",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "bfafb9f9-0c73-41e2-ab3e-15dd9c6ac656",
+  "persistent" : true,
+  "insertionIndex" : 1627
+}

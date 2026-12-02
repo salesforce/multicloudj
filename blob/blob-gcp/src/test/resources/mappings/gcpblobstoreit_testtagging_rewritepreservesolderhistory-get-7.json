@@ -1,0 +1,51 @@
+{
+  "id" : "8ece9005-9f14-45f0-94e7-d5a925c1d569",
+  "name" : "GcpBlobStoreIT_testTagging_rewritePreservesOlderHistory-GET-7",
+  "request" : {
+    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o",
+    "method" : "GET",
+    "headers" : {
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "prefix" : {
+        "hasExactly" : [ {
+          "equalTo" : "conformance-tests/tag-rewrite-cleanup-history"
+        } ]
+      },
+      "projection" : {
+        "hasExactly" : [ {
+          "equalTo" : "full"
+        } ]
+      },
+      "versions" : {
+        "hasExactly" : [ {
+          "equalTo" : "true"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\n  \"kind\": \"storage#objects\",\n  \"items\": [\n    {\n      \"kind\": \"storage#object\",\n      \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/tag-rewrite-cleanup-history/1796243319845530\",\n      \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-history\",\n      \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-history?generation=1796243319845530&alt=media\",\n      \"name\": \"conformance-tests/tag-rewrite-cleanup-history\",\n      \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n      \"generation\": \"1796243319845530\",\n      \"metageneration\": \"1\",\n      \"contentType\": \"application/octet-stream\",\n      \"storageClass\": \"STANDARD\",\n      \"size\": \"18\",\n      \"md5Hash\": \"5jAVg6wnZTElm98gaz4qng==\",\n      \"crc32c\": \"6iKTAg==\",\n      \"etag\": \"CJrliejHtZgDEAE=\",\n      \"timeCreated\": \"2026-12-02T20:28:39.901Z\",\n      \"updated\": \"2026-12-02T20:28:39.901Z\",\n      \"timeDeleted\": \"2026-12-02T20:28:40.479Z\",\n      \"timeStorageClassUpdated\": \"2026-12-02T20:28:39.901Z\",\n      \"timeFinalized\": \"2026-12-02T20:28:39.901Z\",\n      \"metadata\": {\n        \"owner\": \"preserve\"\n      }\n    },\n    {\n      \"kind\": \"storage#object\",\n      \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/tag-rewrite-cleanup-history/1796243324551586\",\n      \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-history\",\n      \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Ftag-rewrite-cleanup-history?generation=1796243324551586&alt=media\",\n      \"name\": \"conformance-tests/tag-rewrite-cleanup-history\",\n      \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n      \"generation\": \"1796243324551586\",\n      \"metageneration\": \"1\",\n      \"contentType\": \"application/octet-stream\",\n      \"storageClass\": \"STANDARD\",\n      \"size\": \"15\",\n      \"md5Hash\": \"+v8JrcMya52pUPfbOZxnvQ==\",\n      \"crc32c\": \"wUbkaA==\",\n      \"etag\": \"CKKDqerHtZgDEAE=\",\n      \"timeCreated\": \"2026-12-02T20:28:44.664Z\",\n      \"updated\": \"2026-12-02T20:28:44.664Z\",\n      \"timeStorageClassUpdated\": \"2026-12-02T20:28:44.664Z\",\n      \"customTime\": \"2026-12-12T20:28:43.441Z\",\n      \"timeFinalized\": \"2026-12-02T20:28:44.664Z\",\n      \"metadata\": {\n        \"owner\": \"preserve\",\n        \"gcp-tag-expiration-days\": \"10\"\n      }\n    }\n  ]\n}\n",
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
+      "X-GUploader-UploadID" : "AFy3sg3X1BtIgAr1hUyAQhLZEcL1jNrvSeZHFlfZ3uECX1R7TprzcsqzngqfoUK_gaF10pK39NrslH0",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Expires" : "Wed, 02 Dec 2026 20:28:45 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a23872019b",
+      "Date" : "Wed, 02 Dec 2026 20:28:45 GMT",
+      "Content-Type" : "application/json; charset=UTF-8"
+    }
+  },
+  "uuid" : "8ece9005-9f14-45f0-94e7-d5a925c1d569",
+  "persistent" : true,
+  "scenarioName" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o",
+  "requiredScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-4",
+  "newScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-5",
+  "insertionIndex" : 1617
+}

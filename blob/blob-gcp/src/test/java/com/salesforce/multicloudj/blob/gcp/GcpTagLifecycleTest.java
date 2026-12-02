@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,6 +32,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 class GcpTagLifecycleTest {
   private static final String BUCKET = "test-bucket";
@@ -60,6 +62,7 @@ class GcpTagLifecycleTest {
     assertNull(update.getMetadata().get(EXPIRATION));
     assertNull(update.getMetadata().get("gcp-tag-team"));
     verify(storage, never()).copy(any());
+    verify(storage, never()).delete(any(BlobId.class), any(Storage.BlobSourceOption[].class));
   }
 
   @Test
@@ -71,6 +74,7 @@ class GcpTagLifecycleTest {
 
     assertEquals(later, updatedBlob().getCustomTimeOffsetDateTime());
     verify(storage, never()).copy(any());
+    verify(storage, never()).delete(any(BlobId.class), any(Storage.BlobSourceOption[].class));
   }
 
   @Test
@@ -104,6 +108,7 @@ class GcpTagLifecycleTest {
 
     assertEquals(CREATED.plusDays(30), updatedBlob().getCustomTimeOffsetDateTime());
     verify(storage, never()).copy(any());
+    verify(storage, never()).delete(any(BlobId.class), any(Storage.BlobSourceOption[].class));
   }
 
   @Test
@@ -158,6 +163,7 @@ class GcpTagLifecycleTest {
             StorageException.class, () -> store.doSetTags(KEY, Map.of("expiration-days", "30"))));
 
     verify(storage, never()).update(any(), any(Storage.BlobTargetOption[].class));
+    verify(storage, never()).delete(any(BlobId.class), any(Storage.BlobSourceOption[].class));
   }
 
   @Test
@@ -173,6 +179,62 @@ class GcpTagLifecycleTest {
         assertThrows(
             StorageException.class, () -> store.doSetTags(KEY, Map.of("expiration-days", "30"))));
     verify(storage, never()).update(any(), any(Storage.BlobTargetOption[].class));
+    verify(storage, never()).delete(any(BlobId.class), any(Storage.BlobSourceOption[].class));
+  }
+
+  @Test
+  void successfulRewriteDeletesOnlyItsSourceGeneration() throws Exception {
+    givenBlob(Map.of(EXPIRATION, "30", "owner", "alice"), DISABLED);
+    CopyWriter writer = mock(CopyWriter.class);
+    when(storage.copy(any())).thenReturn(writer);
+
+    store.doSetTags(KEY, Map.of("expiration-days", "30"));
+
+    InOrder order = inOrder(storage, writer);
+    order.verify(storage).copy(any());
+    order.verify(writer).getResult();
+    order
+        .verify(storage)
+        .delete(
+            BlobId.of(BUCKET, KEY, 17L),
+            Storage.BlobSourceOption.generationMatch(17L),
+            Storage.BlobSourceOption.metagenerationMatch(3L));
+    verify(storage, never())
+        .delete(eq(BlobId.of(BUCKET, KEY)), any(Storage.BlobSourceOption[].class));
+  }
+
+  @Test
+  void sourceCleanupFailureIsReportedAfterRewriteCompletes() throws Exception {
+    givenBlob(Map.of(EXPIRATION, "30"), DISABLED);
+    CopyWriter writer = mock(CopyWriter.class);
+    when(storage.copy(any())).thenReturn(writer);
+    StorageException denied = new StorageException(403, "source cleanup denied");
+    when(storage.delete(eq(BlobId.of(BUCKET, KEY, 17L)), any(Storage.BlobSourceOption[].class)))
+        .thenThrow(denied);
+
+    assertSame(
+        denied,
+        assertThrows(
+            StorageException.class, () -> store.doSetTags(KEY, Map.of("expiration-days", "30"))));
+    verify(writer).getResult();
+    verify(storage, never())
+        .delete(eq(BlobId.of(BUCKET, KEY)), any(Storage.BlobSourceOption[].class));
+  }
+
+  @Test
+  void sourceAlreadyGoneIsSuccessful() throws Exception {
+    givenBlob(Map.of(EXPIRATION, "30"), DISABLED);
+    when(storage.copy(any())).thenReturn(mock(CopyWriter.class));
+    when(storage.delete(eq(BlobId.of(BUCKET, KEY, 17L)), any(Storage.BlobSourceOption[].class)))
+        .thenReturn(false);
+
+    store.doSetTags(KEY, Map.of("expiration-days", "30"));
+
+    verify(storage)
+        .delete(
+            BlobId.of(BUCKET, KEY, 17L),
+            Storage.BlobSourceOption.generationMatch(17L),
+            Storage.BlobSourceOption.metagenerationMatch(3L));
   }
 
   @Test
