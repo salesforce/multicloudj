@@ -2063,7 +2063,9 @@ class GcpBlobStoreTest {
 
     gcpBlobStore.doSetTags(TEST_KEY, newTags);
 
-    verify(mockStorage).update(updatedBlob);
+    verify(mockStorage)
+        .update(updatedBlob, Storage.BlobTargetOption.generationMatch(),
+            Storage.BlobTargetOption.metagenerationMatch());
     Map<String, String> finalMd = mdCaptor.getValue();
     assertEquals("alice", finalMd.get("owner"));
     assertNull(finalMd.get("gcp-tag-old")); // Old tag key is set to null to remove it
@@ -2091,7 +2093,9 @@ class GcpBlobStoreTest {
 
     gcpBlobStore.doSetTags(TEST_KEY, Collections.emptyMap());
 
-    verify(mockStorage).update(updatedBlob);
+    verify(mockStorage)
+        .update(updatedBlob, Storage.BlobTargetOption.generationMatch(),
+            Storage.BlobTargetOption.metagenerationMatch());
     Map<String, String> finalMd = mdCaptor.getValue();
     assertEquals("x", finalMd.get("keep"));
     assertNull(finalMd.get("gcp-tag-a")); // Old tag key is set to null to remove it
@@ -2118,7 +2122,9 @@ class GcpBlobStoreTest {
     // The reserved tag stamps a custom time 30 days after creation so the daysSinceCustomTime
     // bucket rule expires the object the tagged number of days after it was created
     verify(mockBuilder).setCustomTimeOffsetDateTime(creationTime.plusDays(30));
-    verify(mockStorage).update(updatedBlob);
+    verify(mockStorage)
+        .update(updatedBlob, Storage.BlobTargetOption.generationMatch(),
+            Storage.BlobTargetOption.metagenerationMatch());
   }
 
   @Test
@@ -2137,11 +2143,13 @@ class GcpBlobStoreTest {
     gcpBlobStore.doSetTags(TEST_KEY, Map.of(GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY, "Never"));
 
     verify(mockBuilder, never()).setCustomTimeOffsetDateTime(any());
-    verify(mockStorage).update(updatedBlob);
+    verify(mockStorage)
+        .update(updatedBlob, Storage.BlobTargetOption.generationMatch(),
+            Storage.BlobTargetOption.metagenerationMatch());
   }
 
   @Test
-  void testDoSetTags_RemovingExpirationTagDoesNotClearCustomTime() {
+  void testDoSetTags_OrdinaryTagsPreserveCustomTime() {
     when(mockTransformer.toBlobId(TEST_KEY, null)).thenReturn(mockBlobId);
     when(mockStorage.get(mockBlobId)).thenReturn(mockBlob);
     when(mockBlob.getMetadata()).thenReturn(new HashMap<>());
@@ -2155,34 +2163,10 @@ class GcpBlobStoreTest {
     // New tag set no longer contains the reserved tag
     gcpBlobStore.doSetTags(TEST_KEY, Map.of("owner", "alice"));
 
-    // The custom time can only be moved to a later point in time, never unset, so removing the
-    // reserved tag leaves an already-scheduled expiration in place
     verify(mockBuilder, never()).setCustomTimeOffsetDateTime(any());
-    verify(mockStorage).update(updatedBlob);
-  }
-
-  @Test
-  void testDoSetTags_ExpirationTagOnlyMovesCustomTimeLater() {
-    when(mockTransformer.toBlobId(TEST_KEY, null)).thenReturn(mockBlobId);
-    when(mockStorage.get(mockBlobId)).thenReturn(mockBlob);
-    when(mockBlob.getMetadata()).thenReturn(new HashMap<>());
-    OffsetDateTime creationTime = OffsetDateTime.now(ZoneOffset.UTC).minusDays(5);
-    when(mockBlob.getCreateTimeOffsetDateTime()).thenReturn(creationTime);
-    // Object already expires 30 days after creation; re-tagging with a smaller value would pull
-    // the expiration earlier, which the custom time cannot represent
-    when(mockBlob.getCustomTimeOffsetDateTime()).thenReturn(creationTime.plusDays(30));
-
-    Blob.Builder mockBuilder = mock(Blob.Builder.class);
-    Blob updatedBlob = mock(Blob.class);
-    when(mockBlob.toBuilder()).thenReturn(mockBuilder);
-    when(mockBuilder.setMetadata(anyMap())).thenReturn(mockBuilder);
-    when(mockBuilder.build()).thenReturn(updatedBlob);
-
-    gcpBlobStore.doSetTags(TEST_KEY, Map.of(GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY, "10"));
-
-    // A shorter day count would move the custom time earlier, so it is left untouched
-    verify(mockBuilder, never()).setCustomTimeOffsetDateTime(any());
-    verify(mockStorage).update(updatedBlob);
+    verify(mockStorage)
+        .update(updatedBlob, Storage.BlobTargetOption.generationMatch(),
+            Storage.BlobTargetOption.metagenerationMatch());
   }
 
   @Test
@@ -2205,13 +2189,14 @@ class GcpBlobStoreTest {
 
     gcpBlobStore.doDeleteTags(TEST_KEY);
 
-    verify(mockStorage).update(updatedBlob);
+    verify(mockStorage)
+        .update(updatedBlob, Storage.BlobTargetOption.generationMatch(),
+            Storage.BlobTargetOption.metagenerationMatch());
     Map<String, String> finalMd = mdCaptor.getValue();
     assertEquals("alice", finalMd.get("owner"));
     assertTrue(finalMd.containsKey("gcp-tag-a"));
     assertNull(finalMd.get("gcp-tag-a"));
     assertNull(finalMd.get("gcp-tag-" + GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY));
-    // An already-scheduled expiration stays in place: the custom time is never touched
     verify(mockBuilder, never()).setCustomTimeOffsetDateTime(any());
   }
 

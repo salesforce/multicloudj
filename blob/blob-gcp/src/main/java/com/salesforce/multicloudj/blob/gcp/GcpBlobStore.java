@@ -155,6 +155,8 @@ public class GcpBlobStore extends AbstractBlobStore {
   private final GcpTransformer transformer;
   private final GcpAccessTokenSigner accessTokenSigner = new GcpAccessTokenSigner();
   private static final String TAG_PREFIX = "gcp-tag-";
+  private static final OffsetDateTime DISABLED_EXPIRATION =
+      OffsetDateTime.parse("2100-01-01T00:00:00Z");
   private static final String RESPONSE_CONTENT_DISPOSITION = "response-content-disposition";
 
   public GcpBlobStore() {
@@ -1012,7 +1014,7 @@ public class GcpBlobStore extends AbstractBlobStore {
   @Override
   protected void doSetTags(String key, Map<String, String> tags) {
     Blob blob = getRequiredBlob(transformer.toBlobId(key, null));
-    storage.update(toTagUpdate(blob, tags));
+    updateTags(blob, tags);
   }
 
   @Override
@@ -1022,10 +1024,44 @@ public class GcpBlobStore extends AbstractBlobStore {
     if (metadata == null || metadata.keySet().stream().noneMatch(k -> k.startsWith(TAG_PREFIX))) {
       return;
     }
-    // Only the tag-prefixed metadata keys are removed. The custom time stamped by the reserved
-    // lifecycle-expiration tag cannot be cleared without rewriting the object, so a scheduled
-    // expiration remains in effect.
-    storage.update(toTagUpdate(blob, Collections.emptyMap()));
+    updateTags(blob, Collections.emptyMap());
+  }
+
+  private void updateTags(Blob blob, Map<String, String> tags) {
+    BlobInfo updated = toTagUpdate(blob, tags);
+    OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
+    OffsetDateTime requested = updated.getCustomTimeOffsetDateTime();
+    if (existing != null && requested != null && requested.isBefore(existing)) {
+      // GCS rejects decreasing Custom-Time in a metadata update. A guarded server-side rewrite
+      // preserves the content and writable metadata while creating a new object generation.
+      Map<String, String> metadata = new HashMap<>(updated.getMetadata());
+      metadata.values().removeIf(Objects::isNull);
+      BlobInfo target =
+          updated.toBuilder()
+              .setBlobId(BlobId.of(blob.getBucket(), blob.getName()))
+              .setMetadata(metadata)
+              .build();
+      List<Storage.BlobTargetOption> options = new ArrayList<>();
+      options.add(Storage.BlobTargetOption.generationMatch(blob.getGeneration()));
+      options.add(Storage.BlobTargetOption.metagenerationMatch(blob.getMetageneration()));
+      if (blob.getKmsKeyName() != null) {
+        options.add(Storage.BlobTargetOption.kmsKeyName(blob.getKmsKeyName()));
+      }
+      storage
+          .copy(
+              Storage.CopyRequest.newBuilder()
+                  .setSource(blob.getBlobId())
+                  .setSourceOptions(
+                      Storage.BlobSourceOption.metagenerationMatch(blob.getMetageneration()))
+                  .setTarget(target, options)
+                  .build())
+          .getResult();
+    } else {
+      storage.update(
+          updated,
+          Storage.BlobTargetOption.generationMatch(),
+          Storage.BlobTargetOption.metagenerationMatch());
+    }
   }
 
   private BlobInfo toTagUpdate(Blob blob, Map<String, String> tags) {
@@ -1049,14 +1085,8 @@ public class GcpBlobStore extends AbstractBlobStore {
 
     Blob.Builder builder = blob.toBuilder().setMetadata(metadata);
 
-    // setTags replaces the full tag set, so reconcile the lifecycle-expiration marker when the
-    // reserved tag now carries a positive day count. The tag value is the number of days the object
-    // should live measured from its creation time, so the custom time anchors to creation and the
-    // daysSinceCustomTime bucket rule expires the object that many days after it was created.
-    // The Cloud Storage custom time can only be moved to a later point in time once set: it cannot
-    // be unset or brought earlier without rewriting the object. We therefore only stamp when this
-    // extends the eligibility date, and we never attempt to clear it. Consequently removing the
-    // reserved tag does not retract an expiration that was already scheduled.
+    // Expiration is measured from creation. Custom-Time can move forward via PATCH; an
+    // earlier value is reconciled by updateTags using a rewrite.
     Integer expirationDays =
         tags != null
             ? GcpTransformer.parseExpirationDays(
@@ -1066,10 +1096,16 @@ public class GcpBlobStore extends AbstractBlobStore {
       OffsetDateTime creationTime = blob.getCreateTimeOffsetDateTime();
       OffsetDateTime anchor =
           creationTime != null ? creationTime : OffsetDateTime.now(ZoneOffset.UTC);
-      OffsetDateTime expiry = anchor.plusDays(expirationDays);
+      builder.setCustomTimeOffsetDateTime(anchor.plusDays(expirationDays));
+    } else if (blob.getMetadata() != null
+        && GcpTransformer.parseExpirationDays(
+                blob.getMetadata().get(TAG_PREFIX + GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY))
+            != null) {
+      // A metadata update cannot clear Custom-Time. Postpone only an SDK expiration marker;
+      // unrelated Custom-Time values and deadlines already beyond the sentinel are preserved.
       OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
-      if (existing == null || expiry.isAfter(existing)) {
-        builder.setCustomTimeOffsetDateTime(expiry);
+      if (existing != null && existing.isBefore(DISABLED_EXPIRATION)) {
+        builder.setCustomTimeOffsetDateTime(DISABLED_EXPIRATION);
       }
     }
 

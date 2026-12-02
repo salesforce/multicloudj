@@ -460,9 +460,11 @@ public class AsyncBucketClient implements AutoCloseable {
    * SDK only classifies the object; the actual deletion is performed by a bucket lifecycle
    * rule that must be configured separately.
    *
-   * <p>Once an object has been marked, the expiration can only be moved to a later time.
-   * Lowering the value or removing the tag does not retract an expiration that was already
-   * scheduled; only extending it to a later date takes effect.
+   * <p>Replacing the reserved tag updates the expiration marker. Omitting it or setting a
+   * non-positive or non-numeric value removes the expiration classification. An underlying
+   * expiration marker may be postponed to a far-future timestamp when it cannot be removed.
+   * Other bucket lifecycle rules remain applicable. Updating the marker may rewrite the object,
+   * creating a new version with a new creation time and requiring permission to replace it.
    */
   public CompletableFuture<Void> setTags(String key, Map<String, String> tags) {
     return multiCloudJLogger.traceAsyncOperation(
@@ -475,8 +477,9 @@ public class AsyncBucketClient implements AutoCloseable {
   /**
    * Removes all tags from a blob. Succeeds if the blob has no tags.
    *
-   * <p>Removing the reserved {@code expiration-days} tag does not retract a lifecycle expiration
-   * that was already scheduled for the object.
+   * <p>Removing the reserved {@code expiration-days} tag removes its expiration classification.
+   * An underlying expiration marker may be postponed to a far-future timestamp when it cannot be
+   * removed. Other bucket lifecycle rules remain applicable.
    *
    * @param key Name of the blob whose tags are to be removed
    * @return A future that completes when the tags have been removed
