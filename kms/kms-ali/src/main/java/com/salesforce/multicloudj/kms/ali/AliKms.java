@@ -16,6 +16,7 @@ import com.aliyun.kms20160120.models.ImportKeyMaterialRequest;
 import com.aliyun.kms20160120.models.SetKeyPolicyRequest;
 import com.aliyun.kms20160120.models.TagResourceRequest;
 import com.aliyun.tea.TeaException;
+import com.aliyun.tea.TeaRetryableException;
 import com.aliyun.teaopenapi.models.Config;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -55,6 +56,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 /** Alibaba Cloud implementation of key management, backed by the KMS OpenAPI client. */
 @AutoService(AbstractKms.class)
@@ -66,18 +68,27 @@ public class AliKms extends AbstractKms {
   private static final String ORIGIN_KMS = "Aliyun_KMS";
   private static final String ORIGIN_EXTERNAL = "EXTERNAL";
   private static final int MAX_TIMEOUT_MILLIS = Integer.MAX_VALUE;
+  private static final int DEFAULT_MAX_ATTEMPTS = 3;
+  private static final double DEFAULT_MULTIPLIER = 2.0;
+  private static final String THROTTLING_CODE_PREFIX = "Throttling";
 
   private final Client kmsClient;
+  private final Sleeper sleeper;
+  private final LongSupplier nanoClock;
 
   /** Constructor used by ServiceLoader; the instance is only good for {@link #builder()}. */
   public AliKms() {
     super(new Builder());
     this.kmsClient = null;
+    this.sleeper = Thread::sleep;
+    this.nanoClock = System::nanoTime;
   }
 
   public AliKms(Builder builder) {
     super(builder);
     this.kmsClient = builder.kmsClient != null ? builder.kmsClient : createClient(builder);
+    this.sleeper = builder.sleeper;
+    this.nanoClock = builder.nanoClock;
   }
 
   @Override
@@ -319,12 +330,59 @@ public class AliKms extends AbstractKms {
     T call() throws Exception;
   }
 
+  /** Pauses between retry attempts. */
+  @FunctionalInterface
+  interface Sleeper {
+    void sleep(long millis) throws InterruptedException;
+  }
+
   /**
-   * Runs a client call. Unchecked failures, including {@link TeaException}, propagate unchanged;
-   * checked ones are wrapped with the original as the cause so that classification stays in {@link
-   * #mapException}.
+   * Runs a client call, retrying retryable failures as the {@link RetryConfig} allows. Without a
+   * RetryConfig the call is attempted once, because the KMS client does not retry by default. The
+   * last failure propagates unchanged once retries stop.
+   *
+   * <p>An unset maxAttempts means 3 attempts. An unset mode retries without a delay, and an unset
+   * EXPONENTIAL multiplier is 2.0. A retry is skipped when its delay would not end before
+   * totalTimeout, and an interrupt during the delay stops retrying with the interrupt flag
+   * restored.
    */
-  private static <T> T invoke(KmsCall<T> call) {
+  private <T> T invoke(KmsCall<T> call) {
+    if (retryConfig == null) {
+      return invokeOnce(call);
+    }
+    int maxAttempts =
+        retryConfig.getMaxAttempts() != null ? retryConfig.getMaxAttempts() : DEFAULT_MAX_ATTEMPTS;
+    long startNanos = nanoClock.getAsLong();
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return invokeOnce(call);
+      } catch (RuntimeException e) {
+        if (attempt >= maxAttempts || !isRetryable(e)) {
+          throw e;
+        }
+        long delayMillis = retryDelayMillis(retryConfig, attempt);
+        if (retryConfig.getTotalTimeout() != null) {
+          long elapsedMillis = (nanoClock.getAsLong() - startNanos) / 1_000_000;
+          if (delayMillis >= retryConfig.getTotalTimeout() - elapsedMillis) {
+            throw e;
+          }
+        }
+        try {
+          sleeper.sleep(delayMillis);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          throw e;
+        }
+      }
+    }
+  }
+
+  /**
+   * Runs a client call once. Unchecked failures, including {@link TeaException}, propagate
+   * unchanged; checked ones are wrapped with the original as the cause so that classification stays
+   * in {@link #mapException}.
+   */
+  private static <T> T invokeOnce(KmsCall<T> call) {
     try {
       return call.call();
     } catch (RuntimeException e) {
@@ -332,6 +390,41 @@ public class AliKms extends AbstractKms {
     } catch (Exception e) {
       throw new KmsCallException(e);
     }
+  }
+
+  /**
+   * A failure is retryable when the request did not get a response ({@link
+   * TeaRetryableException}, which the client wraps in a {@code TeaUnretryableException} once its
+   * own retries are disabled), when the error code reports throttling, or when the HTTP status is
+   * 5xx, 408 or 429.
+   */
+  static boolean isRetryable(Throwable t) {
+    TeaException tea = ErrorCodeMapping.findTeaException(t);
+    if (tea == null) {
+      return false;
+    }
+    if (tea instanceof TeaRetryableException) {
+      return true;
+    }
+    if (tea.getCode() != null && tea.getCode().startsWith(THROTTLING_CODE_PREFIX)) {
+      return true;
+    }
+    return Boolean.TRUE.equals(AliRetryClassifier.classifyByStatusCode(tea.getStatusCode()));
+  }
+
+  /** Returns the delay before the retry that follows the given failed attempt, counting from 1. */
+  static long retryDelayMillis(RetryConfig retryConfig, int failedAttempt) {
+    if (retryConfig.getMode() == RetryConfig.Mode.FIXED) {
+      return retryConfig.getFixedDelayMillis();
+    }
+    if (retryConfig.getMode() == RetryConfig.Mode.EXPONENTIAL) {
+      double multiplier =
+          retryConfig.getMultiplier() == 0.0 ? DEFAULT_MULTIPLIER : retryConfig.getMultiplier();
+      double delay =
+          retryConfig.getInitialDelayMillis() * Math.pow(multiplier, failedAttempt - 1);
+      return (long) Math.min(delay, retryConfig.getMaxDelayMillis());
+    }
+    return 0;
   }
 
   /** Carries a checked exception thrown by the KMS client. */
@@ -406,6 +499,8 @@ public class AliKms extends AbstractKms {
 
   public static class Builder extends AbstractKms.Builder<AliKms, Builder> {
     private Client kmsClient;
+    private Sleeper sleeper = Thread::sleep;
+    private LongSupplier nanoClock = System::nanoTime;
 
     public Builder() {
       providerId(AliConstants.PROVIDER_ID);
@@ -413,13 +508,24 @@ public class AliKms extends AbstractKms {
 
     /**
      * Supplies a preconfigured KMS client, which takes precedence over region, endpoint,
-     * credentials and retry settings.
+     * credentials and the retry configuration's attemptTimeout. Retries still follow the retry
+     * configuration.
      *
      * @param kmsClient the client to use
      * @return An instance of self
      */
     public Builder withKmsClient(Client kmsClient) {
       this.kmsClient = kmsClient;
+      return this;
+    }
+
+    Builder withSleeper(Sleeper sleeper) {
+      this.sleeper = sleeper;
+      return this;
+    }
+
+    Builder withNanoClock(LongSupplier nanoClock) {
+      this.nanoClock = nanoClock;
       return this;
     }
 
