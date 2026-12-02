@@ -118,6 +118,16 @@ public class CredentialsOverrider {
      * security token, even for clouds that authenticate with the security token alone. A result
      * without them counts as a failed fetch, and the previous credentials stay in use. A supplier
      * that knows when the credentials expire should set {@link StsCredentials#getExpiration()}.
+     *
+     * <p>The supplier chooses how its failures are reported. A {@code SubstrateSdkException} it
+     * throws reaches the caller as is, so the supplier picks the type and retryable flag, for
+     * example {@code UnAuthorizedException} when access was revoked or a retryable type for a
+     * transient outage. Any other exception is wrapped in a retryable {@code UnknownException}.
+     * Because the exception surfaces as is, a supplier that calls other MultiCloudJ clients should
+     * throw deliberately: an unrelated {@code ResourceNotFoundException} that escapes would be read
+     * by callers as the resource they asked for being missing. Some cloud SDKs wrap exceptions
+     * thrown by a credentials provider, in which case the type the caller sees is decided by that
+     * provider's exception mapping.
      */
     public Builder withSessionCredentialsSupplier(
         Supplier<StsCredentials> sessionCredentialsSupplier) {

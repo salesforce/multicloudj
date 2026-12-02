@@ -2,7 +2,9 @@ package com.salesforce.multicloudj.sts.model;
 
 import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -40,14 +42,18 @@ import java.util.function.Supplier;
  * credentials keep being served and the supplier is not called again until the smaller of the
  * refresh interval and ten seconds has passed. When there are no servable credentials, either
  * because the first fetch has not succeeded or because the previous credentials are past their
- * cutoff, a failed fetch is thrown as an {@link UnAuthorizedException} wrapping the supplier's
- * failure and is remembered for that same period. Calls made during that period throw a new {@link
- * UnAuthorizedException} caused by the remembered failure without calling the supplier, so a
- * failing supplier is not called once per caller. A transient failure of the first fetch is
+ * cutoff, a failed fetch is thrown and remembered for that same period. Calls made during that
+ * period throw the remembered exception again, the same instance, without calling the supplier, so
+ * a failing supplier is not called once per caller. A transient failure of the first fetch is
  * therefore visible for up to that period. The first call after the period calls the supplier
- * again, and a success clears the remembered failure. A supplier result that is {@code null},
- * already expired, or lacks a non-blank access key id, access key secret or security token counts
- * as a failed fetch and is never cached.
+ * again, and a success clears the remembered failure.
+ *
+ * <p>The supplier classifies its own failures. A {@link SubstrateSdkException} it throws, of any
+ * type, is thrown unchanged, so its type and retryable flag reach the caller. Any other {@link
+ * Exception} is wrapped in a retryable {@link UnknownException} caused by the original. A supplier
+ * result that is {@code null}, already expired, or lacks a non-blank access key id, access key
+ * secret or security token is a failed fetch that is thrown as a non-retryable {@link
+ * UnAuthorizedException} and is never cached.
  *
  * <p>Supplier contract: the supplier may be called from any thread, may perform blocking I/O, and
  * should be safe to call repeatedly. At most one call is in flight at a time. It must return a
@@ -63,8 +69,8 @@ import java.util.function.Supplier;
  *
  * <p>The supplier must not call back into a client built from the same overrider: the lock is
  * reentrant, so such a call recurses instead of waiting. Any {@link Exception} the supplier throws
- * counts as a failed fetch. An {@link Error} propagates unchanged and is not
- * remembered as a failure. The lock is released either way.
+ * counts as a failed fetch. An {@link Error} propagates unchanged and is not remembered as a
+ * failure. The lock is released either way.
  *
  * <p>Times are read from the system UTC clock, which is not monotonic. A backwards clock jump
  * extends how long credentials without an expiration are served.
@@ -139,8 +145,12 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   /**
    * Returns credentials that are valid to use now, calling the supplier when a refresh is due.
    *
-   * @throws UnAuthorizedException if no servable credentials exist and the supplier cannot provide
-   *     usable ones
+   * @throws SubstrateSdkException if no servable credentials exist and the supplier threw it; it
+   *     is thrown unchanged
+   * @throws UnknownException if no servable credentials exist and the supplier threw an exception
+   *     that is not a {@link SubstrateSdkException}
+   * @throws UnAuthorizedException if no servable credentials exist and the supplier returned
+   *     unusable credentials
    * @throws DeadlineExceededException if no servable credentials exist and a refresh by another
    *     caller did not finish within the refresh wait timeout, or the wait was interrupted
    */
@@ -205,7 +215,7 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
       snapshot = fresh;
       lastFailure = null;
       return fresh.credentials;
-    } catch (UnAuthorizedException e) {
+    } catch (SubstrateSdkException e) {
       // The supplier may have run for a long time, so whether the previous credentials are still
       // servable is decided again with the clock as it is now.
       Instant failedAt = clock.instant();
@@ -221,11 +231,7 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   private void throwIfBackingOff(Instant now) {
     Failure failure = lastFailure;
     if (failure != null && now.isBefore(failure.retryAt)) {
-      throw new UnAuthorizedException(
-          "Refreshable session credentials are unavailable: the last attempt to obtain them failed"
-              + " and the supplier will not be called again before "
-              + failure.retryAt,
-          failure.cause);
+      throw failure.exception;
     }
   }
 
@@ -233,8 +239,10 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
     StsCredentials credentials;
     try {
       credentials = supplier.get();
+    } catch (SubstrateSdkException e) {
+      throw e;
     } catch (Exception e) {
-      throw new UnAuthorizedException(
+      throw new UnknownException(
           "Failed to obtain refreshable session credentials from the supplier", e);
     }
     if (credentials == null) {
@@ -279,13 +287,17 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
     return refreshInterval.compareTo(MAX_RETRY_SPACING) < 0 ? refreshInterval : MAX_RETRY_SPACING;
   }
 
-  /** A failed fetch made while no credentials were servable, and when to try the supplier again. */
+  /**
+   * A failed fetch made while no credentials were servable, and when to try the supplier again.
+   * The exception is rethrown to every caller in the window, so it must not be modified after it
+   * is recorded.
+   */
   private static final class Failure {
-    private final UnAuthorizedException cause;
+    private final SubstrateSdkException exception;
     private final Instant retryAt;
 
-    private Failure(UnAuthorizedException cause, Instant retryAt) {
-      this.cause = cause;
+    private Failure(SubstrateSdkException exception, Instant retryAt) {
+      this.exception = exception;
       this.retryAt = retryAt;
     }
   }

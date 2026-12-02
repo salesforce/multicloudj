@@ -4,14 +4,13 @@ import com.salesforce.multicloudj.blob.client.BucketClient;
 import com.salesforce.multicloudj.blob.driver.ListBlobsPageRequest;
 import com.salesforce.multicloudj.blob.driver.ListBlobsPageResponse;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
-import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.examples.AppConfig;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -102,28 +101,16 @@ public class RefreshableSession {
       // obtained until a cutoff: twice the refresh interval for credentials without an
       // expiration, or the expiration itself when there is one. After the cutoff calls fail, and
       // after a failed attempt the SDK waits a short back-off before calling the supplier again.
-      // The failure is an UnAuthorizedException, but the provider SDK may wrap it, so look
-      // through the cause chain. The same type also reports credentials the cloud rejected, so
-      // read the message to tell the two apart.
-      if (hasCause(e, UnAuthorizedException.class)) {
-        logger.warn(
-            "listing {} failed: credentials unavailable or rejected: {}", attempt, e.getMessage());
-      } else {
-        logger.error("listing {} failed", attempt, e);
-      }
+      // The supplier chooses how its failure is reported: a SubstrateSdkException it throws reaches
+      // the caller as is, and any other exception arrives as an UnknownException. Provider SDKs
+      // may wrap it, so the type seen here can differ from what the supplier threw.
+      logger.warn(
+          "listing {} failed ({}, retryable={}): {}",
+          attempt,
+          e.getClass().getSimpleName(),
+          e.isRetryable(),
+          e.getMessage());
     }
-  }
-
-  private static boolean hasCause(Throwable error, Class<? extends Throwable> type) {
-    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-      if (type.isInstance(cause)) {
-        return true;
-      }
-      if (cause.getCause() == cause) {
-        break;
-      }
-    }
-    return false;
   }
 
   // Stands in for obtaining credentials from an external source. A real application would run its
@@ -136,7 +123,8 @@ public class RefreshableSession {
     try (InputStream in = Files.newInputStream(file)) {
       properties.load(in);
     } catch (IOException e) {
-      throw new UncheckedIOException("Failed to read credentials from " + file, e);
+      // A failure to reach the source is transient, so report it with a retryable type.
+      throw new UnknownException("Failed to read credentials from " + file, e);
     }
 
     // The access key id and secret are not used by every provider; some authenticate with the
