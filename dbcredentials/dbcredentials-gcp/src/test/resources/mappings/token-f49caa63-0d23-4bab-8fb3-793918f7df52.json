@@ -1,0 +1,21 @@
+{
+  "id" : "f49caa63-0d23-4bab-8fb3-793918f7df52",
+  "name" : "token",
+  "request" : {
+    "urlPath" : "/token",
+    "method" : "POST",
+    "bodyPatterns" : [ {
+      "contains" : "grant_type=refresh_token"
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"access_token\":\"fixture-login-token\",\"expires_in\":3599,\"token_type\":\"Bearer\",\"scope\":\"https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/sqlservice.login\"}",
+    "headers" : {
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "f49caa63-0d23-4bab-8fb3-793918f7df52",
+  "persistent" : true,
+  "insertionIndex" : 1
+}
