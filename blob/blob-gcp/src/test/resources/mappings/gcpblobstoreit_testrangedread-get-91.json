@@ -1,51 +1,55 @@
 {
-  "id" : "016ea037-0c5d-410a-9d17-e58ace569bd3",
+  "id" : "f64b42f3-5157-4d98-aaa5-c53b8e006cc8",
   "name" : "GcpBlobStoreIT_testRangedRead-GET-91",
   "request" : {
-    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
+    "urlPath" : "/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2FtestRangedRead_unversioned",
     "method" : "GET",
     "headers" : {
       "X-Query-Param-Count" : {
-        "equalTo" : "3"
+        "equalTo" : "2"
       }
     },
     "queryParameters" : {
-      "maxResults" : {
+      "alt" : {
         "hasExactly" : [ {
-          "equalTo" : "1"
+          "equalTo" : "media"
         } ]
       },
-      "prefix" : {
+      "generation" : {
         "hasExactly" : [ {
-          "equalTo" : "conformance-tests/testRangedRead_unversioned"
-        } ]
-      },
-      "projection" : {
-        "hasExactly" : [ {
-          "equalTo" : "full"
+          "equalTo" : "1772658484901678"
         } ]
       }
     }
   },
   "response" : {
-    "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#objects\",\n  \"items\": [\n    {\n      \"kind\": \"storage#object\",\n      \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/testRangedRead_unversioned/1796130547866261\",\n      \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2FtestRangedRead_unversioned\",\n      \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2FtestRangedRead_unversioned?generation=1796130547866261&alt=media\",\n      \"name\": \"conformance-tests/testRangedRead_unversioned\",\n      \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n      \"generation\": \"1796130547866261\",\n      \"metageneration\": \"1\",\n      \"contentType\": \"application/octet-stream\",\n      \"storageClass\": \"STANDARD\",\n      \"size\": \"47\",\n      \"md5Hash\": \"T+WNlSpPVYjzKzCl+bYs2g==\",\n      \"crc32c\": \"YmH3dA==\",\n      \"etag\": \"CJW1mtqjspgDEAE=\",\n      \"timeCreated\": \"2026-12-01T13:09:07.935Z\",\n      \"updated\": \"2026-12-01T13:09:07.935Z\",\n      \"timeStorageClassUpdated\": \"2026-12-01T13:09:07.935Z\",\n      \"timeFinalized\": \"2026-12-01T13:09:07.935Z\"\n    }\n  ]\n}\n",
+    "status" : 206,
+    "base64Body" : "c3QgZGF0YSBmb3IgdGhlIHJhbmdlZCByZWFkIHRlc3QgZmlsZQ==",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
-      "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
-      "X-GUploader-UploadID" : "AFy3sg0g080cHP8LrN_s-GHWHDmTtBaxuKeDYFTr7N-iM0lLxyOrwG7NBUtZzUcO4HFDH7R_gfhe1KA",
+      "X-Goog-Generation" : "1772658484901678",
+      "Content-Range" : "bytes 10-46/47",
+      "Pragma" : "no-cache",
+      "Last-Modified" : "Wed, 04 Mar 2026 21:08:04 GMT",
+      "X-Goog-Metageneration" : "1",
+      "Date" : "Wed, 04 Mar 2026 21:08:07 GMT",
+      "X-Goog-Stored-Content-Encoding" : "identity",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "ETag" : "CK7us7qTh5MDEAE=",
+      "Content-Disposition" : "attachment",
+      "X-Goog-Storage-Class" : "STANDARD",
+      "X-GUploader-UploadID" : "AGQBYWz7d4dxyvhzbu0GCGiyEUZsnvfUJ54FUOgJHRr2_sp4apMvrzaxr_3nlTAbQCWQz7G1du9_O-g",
       "Vary" : [ "Origin", "X-Origin" ],
-      "Expires" : "Tue, 01 Dec 2026 13:09:14 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b94128",
-      "Date" : "Tue, 01 Dec 2026 13:09:14 GMT",
-      "Content-Type" : "application/json; charset=UTF-8"
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Stored-Content-Length" : "47",
+      "Content-Type" : "application/octet-stream"
     }
   },
-  "uuid" : "016ea037-0c5d-410a-9d17-e58ace569bd3",
+  "uuid" : "f64b42f3-5157-4d98-aaa5-c53b8e006cc8",
   "persistent" : true,
-  "scenarioName" : "scenario-13-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o",
-  "requiredScenarioState" : "scenario-13-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-3",
-  "newScenarioState" : "scenario-13-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-4",
-  "insertionIndex" : 2753
+  "scenarioName" : "scenario-16-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned",
+  "requiredScenarioState" : "scenario-16-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned-3",
+  "newScenarioState" : "scenario-16-download-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-o-conformance-tests-testRangedRead_unversioned-4",
+  "insertionIndex" : 849
 }

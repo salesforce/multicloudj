@@ -1317,6 +1317,29 @@ public class BucketClientTest {
   }
 
   @Test
+  void testBucketClientBuilderWithSingleRequestUploadEnabled() {
+    AbstractBlobStore.Builder mockBuilder2 = mock(AbstractBlobStore.Builder.class);
+    when(mockBuilder2.withBucket(any())).thenReturn(mockBuilder2);
+    when(mockBuilder2.withRegion(any())).thenReturn(mockBuilder2);
+    when(mockBuilder2.withSingleRequestUploadEnabled(any())).thenReturn(mockBuilder2);
+    when(mockBuilder2.build()).thenReturn(mockBlobStore);
+
+    providerSupplier
+        .when(() -> ProviderSupplier.findProviderBuilder("test-single-request"))
+        .thenReturn(mockBuilder2);
+
+    BucketClient testClient =
+        BucketClient.builder("test-single-request")
+            .withBucket("test-bucket")
+            .withRegion("us-east-1")
+            .withSingleRequestUploadEnabled(true)
+            .build();
+
+    verify(mockBuilder2, times(1)).withSingleRequestUploadEnabled(true);
+    assertNotNull(testClient);
+  }
+
+  @Test
   void testClose() throws Exception {
     // Test that close() calls blobStore.close()
     client.close();

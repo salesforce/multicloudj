@@ -1,5 +1,5 @@
 {
-  "id" : "0ddd59ba-feae-4e40-94dc-f8bd725cd0ae",
+  "id" : "5ba84ec4-724c-476e-a5c5-5d70eccefed1",
   "name" : "GcpBlobStoreIT_testVersionedDelete-DELETE-11",
   "request" : {
     "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fdelete%2FhappyPath",
@@ -12,7 +12,7 @@
     "queryParameters" : {
       "generation" : {
         "hasExactly" : [ {
-          "equalTo" : "1796130304724377"
+          "equalTo" : "1780627301462610"
         } ]
       }
     }
@@ -23,19 +23,18 @@
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg0us7Pp5qyb0_WrOVxb_z8_UPX9mn-84fLZhEA743kLnZDgX-o3WMaULh4TMBR6ZjeYJxm0UJY",
+      "X-GUploader-UploadID" : "AAVLpEhz7KHbjVmQCfOp1uoHs9BfBxVqHPIsA4gg955AlIrZchbLpB3TebFrTNX0LPVyaHC5PxfU0z4",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b578b0",
-      "Date" : "Tue, 01 Dec 2026 13:05:06 GMT",
+      "Date" : "Fri, 05 Jun 2026 02:41:44 GMT",
       "Content-Type" : "application/json"
     }
   },
-  "uuid" : "0ddd59ba-feae-4e40-94dc-f8bd725cd0ae",
+  "uuid" : "5ba84ec4-724c-476e-a5c5-5d70eccefed1",
   "persistent" : true,
-  "scenarioName" : "scenario-3-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath",
+  "scenarioName" : "scenario-testVersionedDelete-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath",
   "requiredScenarioState" : "Started",
-  "newScenarioState" : "scenario-3-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath-2",
-  "insertionIndex" : 2199
+  "newScenarioState" : "scenario-testVersionedDelete-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath-2",
+  "insertionIndex" : 1420
 }

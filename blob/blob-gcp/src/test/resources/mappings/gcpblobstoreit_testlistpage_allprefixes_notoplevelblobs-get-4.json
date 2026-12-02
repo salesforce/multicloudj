@@ -1,31 +1,9 @@
 {
-  "id" : "d00f2d14-5e70-40d0-acab-5a09f490635d",
+  "id" : "19477510-3120-462b-8901-9365ac39d0ff",
   "name" : "GcpBlobStoreIT_testListPage_AllPrefixes_NoTopLevelBlobs-GET-4",
   "request" : {
-    "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
-    "method" : "GET",
-    "headers" : {
-      "X-Query-Param-Count" : {
-        "equalTo" : "3"
-      }
-    },
-    "queryParameters" : {
-      "delimiter" : {
-        "hasExactly" : [ {
-          "equalTo" : "/"
-        } ]
-      },
-      "prefix" : {
-        "hasExactly" : [ {
-          "equalTo" : "conformance-tests/common-prefix-all-dirs/"
-        } ]
-      },
-      "projection" : {
-        "hasExactly" : [ {
-          "equalTo" : "full"
-        } ]
-      }
-    }
+    "url" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o?delimiter=/&prefix=conformance-tests/common-prefix-all-dirs/&projection=full",
+    "method" : "GET"
   },
   "response" : {
     "status" : 200,
@@ -34,15 +12,14 @@
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
-      "X-GUploader-UploadID" : "AFy3sg3LhvGX9jtMzmdqB6MlGZTgZwIYjIQcvspmA9rKs8ILNzXwv5a8Wivlw3jZo7TIwJIk_xh1u4c",
+      "X-GUploader-UploadID" : "AMNfjG0lS9qlZ8WtGFnUIRZ_ExA2gR6bqB2M5Xp8ZPqI3F_GEl_Tv-LJe6EV5_vtgQRionFoiQVQf_c",
       "Vary" : [ "Origin", "X-Origin" ],
-      "Expires" : "Tue, 01 Dec 2026 13:10:27 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231ba5e95",
-      "Date" : "Tue, 01 Dec 2026 13:10:27 GMT",
+      "Expires" : "Thu, 02 Apr 2026 04:46:14 GMT",
+      "Date" : "Thu, 02 Apr 2026 04:46:14 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "d00f2d14-5e70-40d0-acab-5a09f490635d",
+  "uuid" : "19477510-3120-462b-8901-9365ac39d0ff",
   "persistent" : true,
-  "insertionIndex" : 2893
+  "insertionIndex" : 1089
 }

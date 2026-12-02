@@ -1,5 +1,5 @@
 {
-  "id" : "9d36209e-4d60-4512-850a-41420e5f1a12",
+  "id" : "214fd33e-5a98-4cf4-bc3a-50b28875a827",
   "name" : "GcpBlobStoreIT_testVersionedDelete-DELETE-2",
   "request" : {
     "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fdelete%2FhappyPath",
@@ -12,7 +12,7 @@
     "queryParameters" : {
       "generation" : {
         "hasExactly" : [ {
-          "equalTo" : "1796130305198021"
+          "equalTo" : "1780627302601901"
         } ]
       }
     }
@@ -24,18 +24,17 @@
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg1ReuVh03Lb94Mfs0w6jJj6XYKZZY-j8PPwKRA-JQagC06nAU3NK7GSb3-oxs7MHVLq25OH6JM",
+      "X-GUploader-UploadID" : "AAVLpEjSqA_oOAwz_JpWDoVnctq3EhvA0MMBQdafGsrc7l0ihxdMiFaQ_GlY59wFnLS_gwmR8Z1iKSc",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b585b2",
-      "Date" : "Tue, 01 Dec 2026 13:05:09 GMT",
+      "Date" : "Fri, 05 Jun 2026 02:41:47 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "9d36209e-4d60-4512-850a-41420e5f1a12",
+  "uuid" : "214fd33e-5a98-4cf4-bc3a-50b28875a827",
   "persistent" : true,
-  "scenarioName" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath",
-  "requiredScenarioState" : "scenario-2-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath-2",
-  "insertionIndex" : 2190
+  "scenarioName" : "scenario-testVersionedDelete-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath",
+  "requiredScenarioState" : "scenario-testVersionedDelete-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-delete-happyPath-2",
+  "insertionIndex" : 1411
 }

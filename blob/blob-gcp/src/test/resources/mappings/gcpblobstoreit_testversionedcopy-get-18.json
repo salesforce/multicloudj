@@ -1,5 +1,5 @@
 {
-  "id" : "a1f16448-6be0-489e-8f8b-fe4b5a3eae7e",
+  "id" : "e1b3964e-60db-49bd-844b-8a5e96afff49",
   "name" : "GcpBlobStoreIT_testVersionedCopy-GET-18",
   "request" : {
     "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FversionedCopy%2Fcopied-blob-v2",
@@ -19,24 +19,23 @@
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/versionedCopy/copied-blob-v2/1796130150339725\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FversionedCopy%2Fcopied-blob-v2\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FversionedCopy%2Fcopied-blob-v2?generation=1796130150339725&alt=media\",\n  \"name\": \"conformance-tests/versionedCopy/copied-blob-v2\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796130150339725\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"38\",\n  \"md5Hash\": \"2ksGazsjJF4qLp6jLPdSYw==\",\n  \"crc32c\": \"aDUimg==\",\n  \"etag\": \"CI2p05yispgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:02:30.400Z\",\n  \"updated\": \"2026-12-01T13:02:30.400Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:02:30.400Z\",\n  \"timeFinalized\": \"2026-12-01T13:02:30.400Z\"\n}\n",
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/versionedCopy/copied-blob-v2/1772658305637989\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FversionedCopy%2Fcopied-blob-v2\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FversionedCopy%2Fcopied-blob-v2?generation=1772658305637989&alt=media\",\n  \"name\": \"conformance-tests/versionedCopy/copied-blob-v2\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1772658305637989\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"38\",\n  \"md5Hash\": \"2ksGazsjJF4qLp6jLPdSYw==\",\n  \"crc32c\": \"aDUimg==\",\n  \"etag\": \"COW89uSSh5MDEAE=\",\n  \"timeCreated\": \"2026-03-04T21:05:05.689Z\",\n  \"updated\": \"2026-03-04T21:05:05.689Z\",\n  \"timeStorageClassUpdated\": \"2026-03-04T21:05:05.689Z\",\n  \"timeFinalized\": \"2026-03-04T21:05:05.689Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
-      "ETag" : "CI2p05yispgDEAE=",
-      "X-GUploader-UploadID" : "AFy3sg0jAFa3Y4j3tScW9Nwhse0Mj4kRWWLESGXTTruuqQ4ksXgv5Cr_gOApmjzQ5JLFm5gzBKkWV-I",
+      "ETag" : "COW89uSSh5MDEAE=",
+      "X-GUploader-UploadID" : "AGQBYWwS3TIWC5c2FGJizpDd8cqxjzWOqyaAcNG8JIMHJdVuqSJBY6xscoGZL0UtxvE213zqr13hZhk",
       "Vary" : [ "Origin", "X-Origin" ],
-      "Expires" : "Tue, 01 Dec 2026 13:02:33 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b3229a",
-      "Date" : "Tue, 01 Dec 2026 13:02:33 GMT",
+      "Expires" : "Wed, 04 Mar 2026 21:05:06 GMT",
+      "Date" : "Wed, 04 Mar 2026 21:05:06 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "a1f16448-6be0-489e-8f8b-fe4b5a3eae7e",
+  "uuid" : "e1b3964e-60db-49bd-844b-8a5e96afff49",
   "persistent" : true,
-  "scenarioName" : "scenario-4-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-versionedCopy-copied-blob-v2",
+  "scenarioName" : "scenario-5-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-versionedCopy-copied-blob-v2",
   "requiredScenarioState" : "Started",
-  "newScenarioState" : "scenario-4-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-versionedCopy-copied-blob-v2-2",
-  "insertionIndex" : 1904
+  "newScenarioState" : "scenario-5-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-versionedCopy-copied-blob-v2-2",
+  "insertionIndex" : 329
 }

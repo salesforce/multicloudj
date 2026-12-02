@@ -1,5 +1,5 @@
 {
-  "id" : "02f40b2e-6ce6-4368-a174-b458b190bc7a",
+  "id" : "7f23f689-10de-4555-bef1-a45ef3220ca0",
   "name" : "GcpBlobStoreIT_testTagging_withObjectLock-POST-6",
   "request" : {
     "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock",
@@ -17,29 +17,28 @@
       }
     },
     "bodyPatterns" : [ {
-      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"generation\":\"1796130062923770\",\"metadata\":{\"gcp-tag-tag1\":null,\"gcp-tag-tag3\":\"value3\"},\"name\":\"conformance-tests/blob-for-tagging-objectlock\"}",
+      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"generation\":\"1784554987882405\",\"metadata\":{\"gcp-tag-tag1\":null,\"gcp-tag-tag3\":\"value3\"},\"name\":\"conformance-tests/blob-for-tagging-objectlock\"}",
       "ignoreArrayOrder" : true,
       "ignoreExtraElements" : false
     } ]
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/blob-for-tagging-objectlock/1796130062923770\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock?generation=1796130062923770&alt=media\",\n  \"name\": \"conformance-tests/blob-for-tagging-objectlock\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796130062923770\",\n  \"metageneration\": \"2\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"34\",\n  \"md5Hash\": \"fhoYDt3ji+s3dJJLcNy/xw==\",\n  \"crc32c\": \"Np37Cg==\",\n  \"etag\": \"CPrv+/KhspgDEAI=\",\n  \"timeCreated\": \"2026-12-01T13:01:02.982Z\",\n  \"updated\": \"2026-12-01T13:01:04.282Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:01:02.982Z\",\n  \"timeFinalized\": \"2026-12-01T13:01:02.982Z\",\n  \"metadata\": {\n    \"gcp-tag-tag3\": \"value3\"\n  }\n}\n",
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/blob-for-tagging-objectlock/1784554987882405\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock?generation=1784554987882405&alt=media\",\n  \"name\": \"conformance-tests/blob-for-tagging-objectlock\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1784554987882405\",\n  \"metageneration\": \"2\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"34\",\n  \"md5Hash\": \"fhoYDt3ji+s3dJJLcNy/xw==\",\n  \"crc32c\": \"Np37Cg==\",\n  \"etag\": \"CKWPirGx4ZUDEAI=\",\n  \"timeCreated\": \"2026-07-20T13:43:07.955Z\",\n  \"updated\": \"2026-07-20T13:43:09.547Z\",\n  \"timeStorageClassUpdated\": \"2026-07-20T13:43:07.955Z\",\n  \"timeFinalized\": \"2026-07-20T13:43:07.955Z\",\n  \"metadata\": {\n    \"gcp-tag-tag3\": \"value3\"\n  }\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "CPrv+/KhspgDEAI=",
-      "X-GUploader-UploadID" : "AFy3sg3MfDvCdUOnbR6V4993DYddNS8vH29qrV_2Q51k2H7_4IkVaSHotSDaFFBzrS5mP8apIEPUmeQ",
+      "ETag" : "CKWPirGx4ZUDEAI=",
+      "X-GUploader-UploadID" : "AKhXX7L1dhjcGYBMX55fsu59J43_-LKzmsGJu7AgrRHW7p2A3A86PgDlbFTI4DT4mtd1sIVfi_b_Ixk",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b1c7b2",
-      "Date" : "Tue, 01 Dec 2026 13:01:04 GMT",
+      "Date" : "Mon, 20 Jul 2026 13:43:09 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "02f40b2e-6ce6-4368-a174-b458b190bc7a",
+  "uuid" : "7f23f689-10de-4555-bef1-a45ef3220ca0",
   "persistent" : true,
-  "insertionIndex" : 1713
+  "insertionIndex" : 1433
 }

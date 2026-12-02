@@ -1,5 +1,5 @@
 {
-  "id" : "ea33ca01-17bd-4922-9a5c-bbcd0a7539c1",
+  "id" : "7248b857-d21c-4172-a426-2d46e32ee277",
   "name" : "GcpBlobStoreIT_testBulkVersionedDelete_happyPath-POST-12",
   "request" : {
     "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o",
@@ -10,39 +10,39 @@
       }
     },
     "queryParameters" : {
-      "projection" : {
+      "name" : {
         "hasExactly" : [ {
-          "equalTo" : "full"
+          "equalTo" : "conformance-tests/bulkDeleteByVersion/happy3"
         } ]
       },
       "uploadType" : {
         "hasExactly" : [ {
-          "equalTo" : "multipart"
+          "equalTo" : "resumable"
         } ]
       }
     },
     "bodyPatterns" : [ {
-      "matches" : "(?s)\\Q\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Length: 145\r\nContent-Type: application/json; charset=UTF-8\r\ncontent-transfer-encoding: binary\r\n\r\n{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"crc32c\":\"1siJSQ==\",\"metadata\":{},\"name\":\"conformance-tests/bulkDeleteByVersion/happy2\"}\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Type: application/octet-stream\r\ncontent-transfer-encoding: binary\r\n\r\nBulk versioned delete blob for conformance-tests/bulkDeleteByVersion/happy2\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q--\r\n\\E"
+      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket-versioned\",\"metadata\":{},\"name\":\"conformance-tests/bulkDeleteByVersion/happy3\"}",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : false
     } ]
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/bulkDeleteByVersion/happy2/1796130072121216\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Fhappy2\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2FbulkDeleteByVersion%2Fhappy2?generation=1796130072121216&alt=media\",\n  \"name\": \"conformance-tests/bulkDeleteByVersion/happy2\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796130072121216\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"75\",\n  \"md5Hash\": \"h5vFtbDSpzKh29By1adEBw==\",\n  \"crc32c\": \"1siJSQ==\",\n  \"etag\": \"CICfrfehspgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:01:12.186Z\",\n  \"updated\": \"2026-12-01T13:01:12.186Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:01:12.186Z\",\n  \"timeFinalized\": \"2026-12-01T13:01:12.186Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "CICfrfehspgDEAE=",
-      "X-GUploader-UploadID" : "AFy3sg3DOSdU1C-N2hhLTI-i6m9y7VcXtd_9N0wrr9aMvfvVfKjCE2JikoBynFh0Xwgmm-FcPtqfgyM",
+      "X-GUploader-UploadID" : "AFy3sg2KdzSldMbHA_ejuXGN-NzwOrg-kHzaKdrNBpOcBc3ZHkqf7OBjBbNj5M1c5rNuBZpxTnlLthYK5mzKZjCNf4CmLcFtXtxzVgDmaw4qlh8",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b1e695",
-      "Date" : "Tue, 01 Dec 2026 13:01:12 GMT",
-      "Content-Type" : "application/json; charset=UTF-8"
+      "Date" : "Wed, 04 Nov 2026 18:57:54 GMT",
+      "Location" : "https://storage.googleapis.com/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o?name=conformance-tests/bulkDeleteByVersion/happy3&uploadType=resumable&upload_id=AFy3sg2KdzSldMbHA_ejuXGN-NzwOrg-kHzaKdrNBpOcBc3ZHkqf7OBjBbNj5M1c5rNuBZpxTnlLthYK5mzKZjCNf4CmLcFtXtxzVgDmaw4qlh8",
+      "Content-Type" : "text/plain; charset=utf-8"
     }
   },
-  "uuid" : "ea33ca01-17bd-4922-9a5c-bbcd0a7539c1",
+  "uuid" : "7248b857-d21c-4172-a426-2d46e32ee277",
   "persistent" : true,
-  "insertionIndex" : 1742
+  "insertionIndex" : 1400
 }

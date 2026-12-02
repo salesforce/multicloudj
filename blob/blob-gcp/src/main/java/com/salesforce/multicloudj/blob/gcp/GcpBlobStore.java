@@ -157,6 +157,7 @@ public class GcpBlobStore extends AbstractBlobStore {
   private final TransferManager transferManager;
   private final CloseableHttpClient ownedHttpClient;
   private final GcpTransformer transformer;
+  private final boolean singleRequestUploadEnabled;
   private final GcpAccessTokenSigner accessTokenSigner = new GcpAccessTokenSigner();
   private static final String TAG_PREFIX = "gcp-tag-";
   private static final String RESPONSE_CONTENT_DISPOSITION = "response-content-disposition";
@@ -191,6 +192,7 @@ public class GcpBlobStore extends AbstractBlobStore {
     this.multipartUploadClient = mpuClient;
     this.transferManager = transferManager;
     this.transformer = builder.transformerSupplier.get(bucket);
+    this.singleRequestUploadEnabled = Boolean.TRUE.equals(builder.getSingleRequestUploadEnabled());
     this.ownedHttpClient = builder.ownedHttpClient;
     builder.ownedHttpClient = null;
   }
@@ -211,10 +213,10 @@ public class GcpBlobStore extends AbstractBlobStore {
     }
   }
 
-  /** Small uploads without a caller checksum skip the resumable session (one RPC instead of 2+). */
-  private static boolean canUploadInSingleRequest(UploadRequest uploadRequest) {
+  /** When opted in, small uploads without a caller checksum skip the resumable session. */
+  private boolean canUploadInSingleRequest(UploadRequest uploadRequest) {
     // storage.create recomputes MD5/CRC32C itself, so a caller-supplied checksum needs createFrom.
-    return StringUtils.isEmpty(uploadRequest.getChecksumValue());
+    return singleRequestUploadEnabled && StringUtils.isEmpty(uploadRequest.getChecksumValue());
   }
 
   /** The client retries this request on transient errors only when createIfAbsent is set. */

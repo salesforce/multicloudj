@@ -1,48 +1,31 @@
 {
-  "id" : "ccec5d3e-3087-4e20-990e-23b1d6344a2b",
+  "id" : "75bbb011-fe2b-4fcf-8f6b-46aab6b8297b",
   "name" : "GcpBlobStoreIT_testListPage_WithDelimiter_MultiPage-POST-12",
   "request" : {
-    "urlPath" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o",
+    "url" : "/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o?name=conformance-tests/common-prefix-multipage/root.txt&uploadType=resumable",
     "method" : "POST",
-    "headers" : {
-      "X-Query-Param-Count" : {
-        "equalTo" : "2"
-      }
-    },
-    "queryParameters" : {
-      "projection" : {
-        "hasExactly" : [ {
-          "equalTo" : "full"
-        } ]
-      },
-      "uploadType" : {
-        "hasExactly" : [ {
-          "equalTo" : "multipart"
-        } ]
-      }
-    },
     "bodyPatterns" : [ {
-      "matches" : "(?s)\\Q\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Length: 143\r\nContent-Type: application/json; charset=UTF-8\r\ncontent-transfer-encoding: binary\r\n\r\n{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket\",\"crc32c\":\"hqBywA==\",\"metadata\":{},\"name\":\"conformance-tests/common-prefix-multipage/b/file.txt\"}\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q\r\nContent-Type: application/octet-stream\r\ncontent-transfer-encoding: binary\r\n\r\ntest\r\n\\E--__END_OF_PART__[a-f0-9-]+__\\Q--\r\n\\E"
+      "equalToJson" : "{\"bucket\":\"substrate-sdk-gcp-poc1-test-bucket\",\"metadata\":{},\"name\":\"conformance-tests/common-prefix-multipage/root.txt\"}",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
     } ]
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket/conformance-tests/common-prefix-multipage/b/file.txt/1796130447615672\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fcommon-prefix-multipage%2Fb%2Ffile.txt\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fcommon-prefix-multipage%2Fb%2Ffile.txt?generation=1796130447615672&alt=media\",\n  \"name\": \"conformance-tests/common-prefix-multipage/b/file.txt\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket\",\n  \"generation\": \"1796130447615672\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"4\",\n  \"md5Hash\": \"CY9rzUYh03PK3k6DJie09g==\",\n  \"crc32c\": \"hqBywA==\",\n  \"etag\": \"CLjNs6qjspgDEAE=\",\n  \"timeCreated\": \"2026-12-01T13:07:27.686Z\",\n  \"updated\": \"2026-12-01T13:07:27.686Z\",\n  \"timeStorageClassUpdated\": \"2026-12-01T13:07:27.686Z\",\n  \"timeFinalized\": \"2026-12-01T13:07:27.686Z\"\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "ETag" : "CLjNs6qjspgDEAE=",
-      "X-GUploader-UploadID" : "AFy3sg3naErdmiYgMUpfhobhBMgIRVBH7L2IyzM_KkmApJHEa2EhMR9GnBhzfaFzI3xbNKRoxquCou8",
+      "X-GUploader-UploadID" : "AMNfjG2dj6N9-Kdm0Ns_fTqy5xHgQc6UZYkr-hZHGj9fUZfJnX3y9qX93oyiUt4sMByPRwdSXjg9E0bZ_KxkAt9oRHpWtB8fGrK_tPy2lEFY1A",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b7a16a",
-      "Date" : "Tue, 01 Dec 2026 13:07:27 GMT",
-      "Content-Type" : "application/json; charset=UTF-8"
+      "Date" : "Thu, 02 Apr 2026 04:45:44 GMT",
+      "Location" : "https://storage.googleapis.com/upload/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o?name=conformance-tests/common-prefix-multipage/root.txt&uploadType=resumable&upload_id=AMNfjG2dj6N9-Kdm0Ns_fTqy5xHgQc6UZYkr-hZHGj9fUZfJnX3y9qX93oyiUt4sMByPRwdSXjg9E0bZ_KxkAt9oRHpWtB8fGrK_tPy2lEFY1A",
+      "Content-Type" : "text/plain; charset=utf-8"
     }
   },
-  "uuid" : "ccec5d3e-3087-4e20-990e-23b1d6344a2b",
+  "uuid" : "75bbb011-fe2b-4fcf-8f6b-46aab6b8297b",
   "persistent" : true,
-  "insertionIndex" : 2490
+  "insertionIndex" : 1017
 }

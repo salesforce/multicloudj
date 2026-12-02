@@ -1274,6 +1274,18 @@ public class BucketClient implements AutoCloseable {
     }
 
     /**
+     * Method to request that small uploads be sent in a single request. See
+     * {@link BlobStoreBuilder#withSingleRequestUploadEnabled(Boolean)} for the retry trade-off.
+     *
+     * @param singleRequestUploadEnabled whether to send small uploads in a single request
+     * @return An instance of self
+     */
+    public BlobBuilder withSingleRequestUploadEnabled(Boolean singleRequestUploadEnabled) {
+      this.blobStoreBuilder.withSingleRequestUploadEnabled(singleRequestUploadEnabled);
+      return this;
+    }
+
+    /**
      * Builds and returns an instance of BucketClient.
      *
      * @return An instance of BucketClient.

@@ -817,6 +817,13 @@ public class AsyncBucketClient implements AutoCloseable {
       return this;
     }
 
+    /** Method to request that small uploads be sent in a single request. */
+    @Override
+    public Builder withSingleRequestUploadEnabled(Boolean singleRequestUploadEnabled) {
+      super.withSingleRequestUploadEnabled(singleRequestUploadEnabled);
+      return this;
+    }
+
     public Builder withUseTransferListener(Boolean useTransferListener) {
       ((AsyncBlobStoreProvider.Builder) storeBuilder).withUseTransferListener(useTransferListener);
       return this;

@@ -1,5 +1,5 @@
 {
-  "id" : "0282443f-97dc-4cac-8261-4a7a995dc4c0",
+  "id" : "d4fa3d0e-978b-45be-bdfe-3d09204b9126",
   "name" : "GcpBlobStoreIT_testTagging-DELETE-0",
   "request" : {
     "url" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-tagging-fake",
@@ -12,16 +12,15 @@
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
-      "X-GUploader-UploadID" : "AFy3sg0lVDYF06JZAUiPoRoGLeP3IaAuyTxfU_f5nBFr1xU_4VjIGT9xsIUqSkVNLUfKRpEqoGD7LcA",
+      "X-GUploader-UploadID" : "AKhXX7Ilrxok_gy3EW27XNhL7F_Xx81O3Rb6EQboDMNn_OVp81VGmOQm0AtElRMcetbtb9VDOl9sJ2U",
       "Vary" : [ "Origin", "X-Origin" ],
       "Pragma" : "no-cache",
       "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
-      "X-Goog-Gcs-Base-Ts" : "1a231b1983f",
-      "Date" : "Tue, 01 Dec 2026 13:00:52 GMT",
+      "Date" : "Mon, 20 Jul 2026 13:42:53 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "0282443f-97dc-4cac-8261-4a7a995dc4c0",
+  "uuid" : "d4fa3d0e-978b-45be-bdfe-3d09204b9126",
   "persistent" : true,
-  "insertionIndex" : 1674
+  "insertionIndex" : 1390
 }
