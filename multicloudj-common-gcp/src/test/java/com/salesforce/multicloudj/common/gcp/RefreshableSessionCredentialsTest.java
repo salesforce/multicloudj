@@ -175,6 +175,45 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
+  void anErrorFromTheSupplierIsReportedToTheCallbackAndRethrownFromTheExecutorTask() {
+    StackOverflowError error = new StackOverflowError("supplier re-entered the client");
+    RefreshableSessionCredentials credentials =
+        credentialsFor(
+            () -> {
+              throw error;
+            });
+    RecordingCallback callback = new RecordingCallback();
+
+    StackOverflowError thrown =
+        assertThrows(
+            StackOverflowError.class,
+            () -> credentials.getRequestMetadata(URI_UNDER_TEST, DIRECT, callback));
+
+    assertSame(error, thrown);
+    assertSame(error, callback.failure);
+    assertNull(callback.metadata);
+  }
+
+  @Test
+  void anErrorFromTheSupplierIsReportedToTheCallbackBeforeTheCapturedTaskRethrowsIt() {
+    LinkageError error = new LinkageError("supplier dependency failed to link");
+    RefreshableSessionCredentials credentials =
+        credentialsFor(
+            () -> {
+              throw error;
+            });
+    RecordingCallback callback = new RecordingCallback();
+    AtomicReference<Runnable> captured = new AtomicReference<>();
+
+    credentials.getRequestMetadata(URI_UNDER_TEST, captured::set, callback);
+
+    assertNull(callback.failure, "nothing runs until the executor runs the task");
+    assertSame(error, assertThrows(LinkageError.class, () -> captured.get().run()));
+    assertSame(error, callback.failure);
+    assertNull(callback.metadata);
+  }
+
+  @Test
   void aRejectedExecutorIsReportedToTheCallback() {
     RefreshableSessionCredentials credentials =
         credentialsFor(new ControlledSupplier(plain("token-1")));

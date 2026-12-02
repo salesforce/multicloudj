@@ -150,8 +150,13 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
     Map<String, List<String>> metadata;
     try {
       metadata = toRequestMetadata(currentToken());
-    } catch (RuntimeException e) {
-      callback.onFailure(e);
+    } catch (Throwable t) {
+      // The callback is always completed so a waiting request cannot hang; an Error is then
+      // rethrown so the executor and its uncaught-exception handler still observe it.
+      callback.onFailure(t);
+      if (t instanceof Error) {
+        throw (Error) t;
+      }
       return;
     }
     callback.onSuccess(metadata);
