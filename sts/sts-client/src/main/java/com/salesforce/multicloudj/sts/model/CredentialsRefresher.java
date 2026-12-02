@@ -1,11 +1,13 @@
 package com.salesforce.multicloudj.sts.model;
 
+import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -32,7 +34,7 @@ import java.util.function.Supplier;
  * <p>Thread safety: instances are safe for concurrent use. When a refresh is due and the previous
  * credentials are still servable, exactly one caller refreshes while the others immediately receive
  * the previous credentials. When there are no servable credentials, callers wait for a single
- * fetch.
+ * fetch, but for no longer than the refresh wait timeout.
  *
  * <p>Failure handling: if a refresh fails while the previous credentials are still servable, those
  * credentials keep being served and the supplier is not called again until the smaller of the
@@ -52,10 +54,16 @@ import java.util.function.Supplier;
  * non-blank access key id, access key secret and security token, even for clouds that authenticate
  * with the security token alone.
  *
- * <p>The supplier has no timeout. A supplier that blocks indefinitely stalls every caller once no
- * servable credentials remain. It must not call back into a client built from the same overrider:
- * the lock is reentrant, so such a call recurses instead of waiting. Any {@link Exception} the
- * supplier throws counts as a failed fetch. An {@link Error} propagates unchanged and is not
+ * <p>The supplier is never interrupted or abandoned: the caller that runs it waits for as long
+ * as it runs, so suppliers should enforce their own I/O timeouts. Callers that find no servable
+ * credentials while a call is in flight wait at most the refresh wait timeout and then fail with a
+ * retryable {@link DeadlineExceededException}; a wait that is interrupted fails with a
+ * non-retryable one. Callers that still hold servable credentials are never delayed. A timed-out
+ * wait is not a failed fetch and is not remembered.
+ *
+ * <p>The supplier must not call back into a client built from the same overrider: the lock is
+ * reentrant, so such a call recurses instead of waiting. Any {@link Exception} the supplier throws
+ * counts as a failed fetch. An {@link Error} propagates unchanged and is not
  * remembered as a failure. The lock is released either way.
  *
  * <p>Times are read from the system UTC clock, which is not monotonic. A backwards clock jump
@@ -66,11 +74,16 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   /** Upper bound on how long to wait before retrying a failed refresh. */
   static final Duration MAX_RETRY_SPACING = Duration.ofSeconds(10);
 
+  /** How long a caller without servable credentials waits for a refresh already in progress. */
+  static final Duration DEFAULT_REFRESH_WAIT_TIMEOUT = Duration.ofSeconds(30);
+
   private static final int REFRESH_LIFETIME_PERCENT = 80;
   private static final int CUTOFF_INTERVAL_MULTIPLE = 2;
 
   private final Supplier<StsCredentials> supplier;
   private final Duration refreshInterval;
+  private final Duration refreshWaitTimeout;
+  private final long refreshWaitNanos;
   private final Clock clock;
   private final ReentrantLock refreshLock = new ReentrantLock();
   private volatile Snapshot snapshot;
@@ -81,6 +94,14 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   }
 
   CredentialsRefresher(Supplier<StsCredentials> supplier, Duration refreshInterval, Clock clock) {
+    this(supplier, refreshInterval, null, clock);
+  }
+
+  CredentialsRefresher(
+      Supplier<StsCredentials> supplier,
+      Duration refreshInterval,
+      Duration refreshWaitTimeout,
+      Clock clock) {
     if (supplier == null) {
       throw new InvalidArgumentException("supplier must not be null");
     }
@@ -94,8 +115,19 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
     } catch (ArithmeticException | DateTimeException e) {
       throw new InvalidArgumentException("refreshInterval is too large: " + refreshInterval, e);
     }
+    Duration waitTimeout =
+        refreshWaitTimeout == null ? DEFAULT_REFRESH_WAIT_TIMEOUT : refreshWaitTimeout;
+    if (waitTimeout.isZero() || waitTimeout.isNegative()) {
+      throw new InvalidArgumentException("refreshWaitTimeout must be positive");
+    }
+    try {
+      this.refreshWaitNanos = waitTimeout.toNanos();
+    } catch (ArithmeticException e) {
+      throw new InvalidArgumentException("refreshWaitTimeout is too large: " + waitTimeout, e);
+    }
     this.supplier = supplier;
     this.refreshInterval = refreshInterval;
+    this.refreshWaitTimeout = waitTimeout;
     this.clock = clock;
   }
 
@@ -104,6 +136,8 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
    *
    * @throws UnAuthorizedException if no servable credentials exist and the supplier cannot provide
    *     usable ones
+   * @throws DeadlineExceededException if no servable credentials exist and a refresh by another
+   *     caller did not finish within the refresh wait timeout, or the wait was interrupted
    */
   @Override
   public StsCredentials get() {
@@ -123,11 +157,31 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
       return current.credentials;
     }
     throwIfBackingOff(now);
-    refreshLock.lock();
+    if (!acquireWithTimeout()) {
+      Snapshot latest = snapshot;
+      if (latest != null && clock.instant().isBefore(latest.servableUntil)) {
+        return latest.credentials;
+      }
+      throw new DeadlineExceededException(
+          "Timed out after "
+              + refreshWaitTimeout
+              + " waiting for refreshable session credentials: another caller is still running"
+              + " the credentials supplier");
+    }
     try {
       return refreshWhileLocked();
     } finally {
       refreshLock.unlock();
+    }
+  }
+
+  private boolean acquireWithTimeout() {
+    try {
+      return refreshLock.tryLock(refreshWaitNanos, TimeUnit.NANOSECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new DeadlineExceededException(
+          "Interrupted while waiting for refreshable session credentials", e, false);
     }
   }
 

@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.sts.model;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
@@ -35,6 +36,7 @@ public class CredentialsOverrider {
   protected String sessionName;
   protected Supplier<String> webIdentityTokenSupplier;
   protected Duration refreshInterval;
+  protected Duration refreshWaitTimeout;
 
   @Getter(AccessLevel.NONE)
   private final CredentialsRefresher credentialsRefresher;
@@ -47,10 +49,15 @@ public class CredentialsOverrider {
     this.webIdentityTokenSupplier = builder.webIdentityTokenSupplier;
     this.sessionName = builder.sessionName;
     this.refreshInterval = builder.refreshInterval;
+    this.refreshWaitTimeout = builder.refreshWaitTimeout;
     this.credentialsRefresher =
         builder.sessionCredentialsSupplier == null
             ? null
-            : new CredentialsRefresher(builder.sessionCredentialsSupplier, builder.refreshInterval);
+            : new CredentialsRefresher(
+                builder.sessionCredentialsSupplier,
+                builder.refreshInterval,
+                builder.refreshWaitTimeout,
+                Clock.systemUTC());
   }
 
   /**
@@ -72,6 +79,7 @@ public class CredentialsOverrider {
     protected Supplier<String> webIdentityTokenSupplier;
     private Supplier<StsCredentials> sessionCredentialsSupplier;
     private Duration refreshInterval;
+    private Duration refreshWaitTimeout;
 
     public Builder(CredentialsType type) {
       this.type = type;
@@ -132,6 +140,20 @@ public class CredentialsOverrider {
       return this;
     }
 
+    /**
+     * Sets how long a caller that has no usable credentials waits for a refresh that another caller
+     * is already running before failing with a retryable {@code DeadlineExceededException}. It
+     * bounds the wait for an in-flight refresh, not the supplier itself: the supplier is never
+     * interrupted and the caller running it waits as long as it takes, so the supplier should
+     * enforce its own I/O timeouts. Callers that still hold servable credentials are never delayed.
+     * Defaults to 30 seconds and must be positive. Only valid together with {@link
+     * #withSessionCredentialsSupplier(Supplier)}.
+     */
+    public Builder withRefreshWaitTimeout(Duration refreshWaitTimeout) {
+      this.refreshWaitTimeout = refreshWaitTimeout;
+      return this;
+    }
+
     public CredentialsOverrider build() {
       validate();
       return new CredentialsOverrider(this);
@@ -139,9 +161,12 @@ public class CredentialsOverrider {
 
     private void validate() {
       if (type != CredentialsType.SESSION) {
-        if (sessionCredentialsSupplier != null || refreshInterval != null) {
+        if (sessionCredentialsSupplier != null
+            || refreshInterval != null
+            || refreshWaitTimeout != null) {
           throw new InvalidArgumentException(
-              "sessionCredentialsSupplier and refreshInterval are only valid for SESSION");
+              "sessionCredentialsSupplier, refreshInterval and refreshWaitTimeout are only valid"
+                  + " for SESSION");
         }
         return;
       }
@@ -149,6 +174,10 @@ public class CredentialsOverrider {
         if (refreshInterval != null) {
           throw new InvalidArgumentException(
               "refreshInterval is only valid together with sessionCredentialsSupplier");
+        }
+        if (refreshWaitTimeout != null) {
+          throw new InvalidArgumentException(
+              "refreshWaitTimeout is only valid together with sessionCredentialsSupplier");
         }
         return;
       }
@@ -159,6 +188,10 @@ public class CredentialsOverrider {
       if (refreshInterval == null || refreshInterval.isZero() || refreshInterval.isNegative()) {
         throw new InvalidArgumentException(
             "refreshInterval must be provided and positive with sessionCredentialsSupplier");
+      }
+      if (refreshWaitTimeout != null
+          && (refreshWaitTimeout.isZero() || refreshWaitTimeout.isNegative())) {
+        throw new InvalidArgumentException("refreshWaitTimeout must be positive");
       }
     }
   }

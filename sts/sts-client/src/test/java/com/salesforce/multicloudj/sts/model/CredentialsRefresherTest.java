@@ -1,5 +1,6 @@
 package com.salesforce.multicloudj.sts.model;
 
+import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import java.io.IOException;
@@ -16,7 +17,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -30,6 +33,7 @@ class CredentialsRefresherTest {
 
   private MutableClock clock;
   private ExecutorService executor;
+  private final CountDownLatch releaseAll = new CountDownLatch(1);
 
   @BeforeEach
   void setUp() {
@@ -39,6 +43,7 @@ class CredentialsRefresherTest {
 
   @AfterEach
   void tearDown() {
+    releaseAll.countDown();
     executor.shutdownNow();
   }
 
@@ -913,6 +918,236 @@ class CredentialsRefresherTest {
         new CredentialsRefresher(supplier, Duration.ofDays(365), clock);
 
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+  }
+
+  private static final Duration SHORT_TIMEOUT = Duration.ofMillis(200);
+
+  private CredentialsRefresher refresherWithTimeout(Supplier<StsCredentials> supplier) {
+    return new CredentialsRefresher(supplier, INTERVAL, SHORT_TIMEOUT, clock);
+  }
+
+  private static Supplier<StsCredentials> holding(
+      CountDownLatch entered, CountDownLatch release, StsCredentials result) {
+    return () -> {
+      entered.countDown();
+      await(release);
+      return result;
+    };
+  }
+
+  @Test
+  void waiterTimesOutWhileTheWinnerHangs() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+    CredentialsRefresher refresher = refresherWithTimeout(supplier);
+    Future<StsCredentials> winner = executor.submit(refresher::get);
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+    long start = System.nanoTime();
+    DeadlineExceededException thrown =
+        Assertions.assertThrows(DeadlineExceededException.class, refresher::get);
+    long elapsedNanos = System.nanoTime() - start;
+
+    Assertions.assertTrue(thrown.isRetryable());
+    Assertions.assertTrue(elapsedNanos >= SHORT_TIMEOUT.toNanos());
+    Assertions.assertTrue(elapsedNanos < TimeUnit.SECONDS.toNanos(WAIT_SECONDS) / 2);
+    Assertions.assertEquals(1, supplier.calls());
+    Assertions.assertFalse(winner.isDone());
+  }
+
+  @Test
+  void timeoutDoesNotRememberAFailure() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+    CredentialsRefresher refresher = refresherWithTimeout(supplier);
+    Future<StsCredentials> winner = executor.submit(refresher::get);
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+    Assertions.assertThrows(DeadlineExceededException.class, refresher::get);
+
+    release.countDown();
+
+    Assertions.assertEquals("v1", winner.get(WAIT_SECONDS, TimeUnit.SECONDS).getAccessKeyId());
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(1, supplier.calls());
+  }
+
+  @Test
+  void waitersAreReleasedWhenTheWinnerFinishesBeforeTheTimeout() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+    CredentialsRefresher refresher =
+        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+
+    List<Future<StsCredentials>> results = new ArrayList<>();
+    for (int i = 0; i < 6; i++) {
+      results.add(executor.submit(refresher::get));
+    }
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+    release.countDown();
+
+    for (Future<StsCredentials> result : results) {
+      Assertions.assertEquals("v1", result.get(WAIT_SECONDS, TimeUnit.SECONDS).getAccessKeyId());
+    }
+    Assertions.assertEquals(1, supplier.calls());
+  }
+
+  @Test
+  void callersWithServableCredentialsAreNotDelayedByAHungRefresh() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .thenReturn(plain("v1"))
+            .then(holding(entered, release, plain("v2")));
+    CredentialsRefresher refresher = refresherWithTimeout(supplier);
+    refresher.get();
+    clock.advance(INTERVAL);
+    executor.submit(refresher::get);
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+    long start = System.nanoTime();
+    StsCredentials served = refresher.get();
+
+    Assertions.assertEquals("v1", served.getAccessKeyId());
+    Assertions.assertTrue(System.nanoTime() - start < SHORT_TIMEOUT.toNanos());
+    Assertions.assertEquals(2, supplier.calls());
+  }
+
+  @Test
+  void aHungRefreshPastTheCutoffFailsClosed() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .thenReturn(plain("v1"))
+            .then(holding(entered, release, plain("v2")));
+    CredentialsRefresher refresher = refresherWithTimeout(supplier);
+    refresher.get();
+    clock.advance(INTERVAL);
+    executor.submit(refresher::get);
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+    clock.advance(INTERVAL);
+
+    Assertions.assertThrows(DeadlineExceededException.class, refresher::get);
+    Assertions.assertEquals(2, supplier.calls());
+  }
+
+  @Test
+  void anInterruptedWaiterFailsWithoutCallingTheSupplier() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+    CredentialsRefresher refresher =
+        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+    executor.submit(refresher::get);
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    AtomicBoolean interruptRestored = new AtomicBoolean();
+    CountDownLatch waiterStarted = new CountDownLatch(1);
+    Thread waiter =
+        new Thread(
+            () -> {
+              waiterStarted.countDown();
+              try {
+                refresher.get();
+              } catch (RuntimeException e) {
+                failure.set(e);
+                interruptRestored.set(Thread.currentThread().isInterrupted());
+              }
+            });
+    waiter.start();
+    Assertions.assertTrue(waiterStarted.await(WAIT_SECONDS, TimeUnit.SECONDS));
+    waiter.interrupt();
+    waiter.join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+
+    DeadlineExceededException thrown =
+        Assertions.assertInstanceOf(DeadlineExceededException.class, failure.get());
+    Assertions.assertFalse(thrown.isRetryable());
+    Assertions.assertInstanceOf(InterruptedException.class, thrown.getCause());
+    Assertions.assertTrue(interruptRestored.get());
+    Assertions.assertEquals(1, supplier.calls());
+  }
+
+  @Test
+  void aPreInterruptedCallerFailsImmediately() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+    CredentialsRefresher refresher =
+        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+    executor.submit(refresher::get);
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+    Thread.currentThread().interrupt();
+    try {
+      DeadlineExceededException thrown =
+          Assertions.assertThrows(DeadlineExceededException.class, refresher::get);
+      Assertions.assertFalse(thrown.isRetryable());
+      Assertions.assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+    Assertions.assertEquals(1, supplier.calls());
+  }
+
+  @Test
+  void waitersReleasedByAFailingWinnerSeeTheBackOffNotATimeout() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .then(
+                () -> {
+                  entered.countDown();
+                  await(release);
+                  throw new IllegalStateException("issuer unavailable");
+                })
+            .thenReturn(plain("v1"));
+    CredentialsRefresher refresher =
+        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+
+    List<Future<StsCredentials>> results = new ArrayList<>();
+    for (int i = 0; i < 4; i++) {
+      results.add(executor.submit(refresher::get));
+    }
+    Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
+    release.countDown();
+
+    for (Future<StsCredentials> result : results) {
+      ExecutionException thrown =
+          Assertions.assertThrows(
+              ExecutionException.class, () -> result.get(WAIT_SECONDS, TimeUnit.SECONDS));
+      Assertions.assertInstanceOf(UnAuthorizedException.class, thrown.getCause());
+    }
+    Assertions.assertEquals(1, supplier.calls());
+  }
+
+  @Test
+  void refreshWaitTimeoutDefaultsWhenNullAndRejectsInvalidValues() {
+    ScriptedSupplier supplier = new ScriptedSupplier().thenReturn(plain("v1"));
+
+    Assertions.assertEquals(
+        "v1", new CredentialsRefresher(supplier, INTERVAL, null, clock).get().getAccessKeyId());
+    Assertions.assertThrows(
+        InvalidArgumentException.class,
+        () -> new CredentialsRefresher(supplier, INTERVAL, Duration.ZERO, clock));
+    Assertions.assertThrows(
+        InvalidArgumentException.class,
+        () -> new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(-1), clock));
+    Assertions.assertThrows(
+        InvalidArgumentException.class,
+        () ->
+            new CredentialsRefresher(
+                supplier, INTERVAL, Duration.ofSeconds(Long.MAX_VALUE), clock));
   }
 
   @SuppressWarnings("unchecked")

@@ -164,6 +164,59 @@ public class CredentialsOverriderTest {
   }
 
   @Test
+  public void testSessionWithSupplierAndRefreshWaitTimeout() {
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
+            .withRefreshInterval(Duration.ofMinutes(30))
+            .withRefreshWaitTimeout(Duration.ofSeconds(5))
+            .build();
+    Assertions.assertEquals(Duration.ofSeconds(5), overrider.getRefreshWaitTimeout());
+  }
+
+  @Test
+  public void testSessionRefreshWaitTimeoutIsOptional() {
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
+            .withRefreshInterval(Duration.ofMinutes(30))
+            .build();
+    Assertions.assertNull(overrider.getRefreshWaitTimeout());
+  }
+
+  @Test
+  public void testRefreshWaitTimeoutWithoutSupplierIsRejected() {
+    CredentialsOverrider.Builder builder =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withRefreshWaitTimeout(Duration.ofSeconds(5));
+    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
+  }
+
+  @Test
+  public void testRefreshWaitTimeoutOnANonSessionTypeIsRejected() {
+    for (CredentialsType type :
+        new CredentialsType[] {
+          CredentialsType.ASSUME_ROLE, CredentialsType.ASSUME_ROLE_WEB_IDENTITY
+        }) {
+      CredentialsOverrider.Builder builder =
+          new CredentialsOverrider.Builder(type).withRefreshWaitTimeout(Duration.ofSeconds(5));
+      Assertions.assertThrows(InvalidArgumentException.class, builder::build, type.name());
+    }
+  }
+
+  @Test
+  public void testNonPositiveRefreshWaitTimeoutIsRejected() {
+    for (Duration timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
+      CredentialsOverrider.Builder builder =
+          new CredentialsOverrider.Builder(CredentialsType.SESSION)
+              .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
+              .withRefreshInterval(Duration.ofMinutes(30))
+              .withRefreshWaitTimeout(timeout);
+      Assertions.assertThrows(InvalidArgumentException.class, builder::build, timeout.toString());
+    }
+  }
+
+  @Test
   public void testSessionWithFixedCredentialsAndAnIntervalIsRejected() {
     CredentialsOverrider.Builder builder =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
