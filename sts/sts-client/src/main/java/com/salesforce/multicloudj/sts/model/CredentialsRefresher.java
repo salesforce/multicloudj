@@ -33,6 +33,14 @@ import java.util.function.Supplier;
  *       the credentials never expire.
  * </ul>
  *
+ * <p>A successful refresh is never followed by another sooner than the smaller of the refresh
+ * interval and one second, so credentials with a very short remaining lifetime do not make every
+ * caller call the supplier while they are still servable. This does not extend how long the
+ * credentials are served.
+ *
+ * <p>The credentials returned by {@link #get()} are a copy, made from a single read of the values
+ * of the supplier's result, so later changes to the supplier's object are not served.
+ *
  * <p>Thread safety: instances are safe for concurrent use. When a refresh is due and the previous
  * credentials are still servable, exactly one caller refreshes while the others immediately receive
  * the previous credentials. When there are no servable credentials, callers wait for a single
@@ -50,7 +58,8 @@ import java.util.function.Supplier;
  *
  * <p>The supplier classifies its own failures. A {@link SubstrateSdkException} it throws, of any
  * type, is thrown unchanged, so its type and retryable flag reach the caller. Any other {@link
- * Exception} is wrapped in a retryable {@link UnknownException} caused by the original. A supplier
+ * Exception} is wrapped in a retryable {@link UnknownException} caused by the original, including
+ * one thrown while the result's credential values are read. A supplier
  * result that is {@code null}, already expired, or lacks a non-blank access key id, access key
  * secret or security token is a failed fetch that is thrown as a non-retryable {@link
  * UnAuthorizedException} and is never cached.
@@ -83,6 +92,7 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   /** How long a caller without servable credentials waits for a refresh already in progress. */
   static final Duration DEFAULT_REFRESH_WAIT_TIMEOUT = Duration.ofSeconds(30);
 
+  private static final Duration MIN_REFRESH_SPACING = Duration.ofSeconds(1);
   private static final int REFRESH_LIFETIME_PERCENT = 80;
   private static final int CUTOFF_INTERVAL_MULTIPLE = 2;
 
@@ -236,26 +246,36 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   }
 
   private Snapshot fetch() {
-    StsCredentials credentials;
+    String accessKeyId;
+    String accessKeySecret;
+    String securityToken;
+    Instant expiration;
     try {
-      credentials = supplier.get();
+      StsCredentials supplied = supplier.get();
+      if (supplied == null) {
+        throw new UnAuthorizedException(
+            "The refreshable session credentials supplier returned null");
+      }
+      // The getters are overridable and the result may be a reused mutable object, so every value
+      // is read exactly once, here, and only the validated copy built below is ever served.
+      accessKeyId = supplied.getAccessKeyId();
+      accessKeySecret = supplied.getAccessKeySecret();
+      securityToken = supplied.getSecurityToken();
+      expiration = supplied.getExpiration();
     } catch (SubstrateSdkException e) {
       throw e;
     } catch (Exception e) {
       throw new UnknownException(
           "Failed to obtain refreshable session credentials from the supplier", e);
     }
-    if (credentials == null) {
-      throw new UnAuthorizedException(
-          "The refreshable session credentials supplier returned null");
-    }
-    requireNotBlank(credentials.getAccessKeyId(), "access key id");
-    requireNotBlank(credentials.getAccessKeySecret(), "access key secret");
-    requireNotBlank(credentials.getSecurityToken(), "security token");
+    requireNotBlank(accessKeyId, "access key id");
+    requireNotBlank(accessKeySecret, "access key secret");
+    requireNotBlank(securityToken, "security token");
+    StsCredentials credentials =
+        new StsCredentials(accessKeyId, accessKeySecret, securityToken, expiration);
     // All timing is measured from the end of the supplier call: a slow supplier must not publish
     // credentials that are already past their own refresh time or cutoff.
     Instant after = clock.instant();
-    Instant expiration = credentials.getExpiration();
     if (expiration != null) {
       if (!expiration.isAfter(after)) {
         throw new UnAuthorizedException(
@@ -268,12 +288,26 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
       if (refreshInterval.compareTo(untilRefresh) < 0) {
         untilRefresh = refreshInterval;
       }
-      return new Snapshot(credentials, after.plus(untilRefresh), expiration);
+      Instant refreshAt = after.plus(withMinimumSpacing(untilRefresh));
+      // The spacing must not make a snapshot look fresh at or after its own cutoff.
+      return new Snapshot(
+          credentials, refreshAt.isAfter(expiration) ? expiration : refreshAt, expiration);
     }
     return new Snapshot(
         credentials,
-        after.plus(refreshInterval),
+        after.plus(withMinimumSpacing(refreshInterval)),
         after.plus(refreshInterval.multipliedBy(CUTOFF_INTERVAL_MULTIPLE)));
+  }
+
+  /**
+   * Raises a refresh delay to at least the minimum spacing between refreshes, so credentials with
+   * a very short remaining lifetime do not make every caller call the supplier. Only the refresh
+   * time is affected; how long the credentials are served is not.
+   */
+  private Duration withMinimumSpacing(Duration untilRefresh) {
+    Duration spacing = retrySpacing();
+    Duration minimum = spacing.compareTo(MIN_REFRESH_SPACING) < 0 ? spacing : MIN_REFRESH_SPACING;
+    return untilRefresh.compareTo(minimum) < 0 ? minimum : untilRefresh;
   }
 
   private static void requireNotBlank(String value, String field) {

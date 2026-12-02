@@ -523,6 +523,187 @@ class CredentialsRefresherTest {
     Assertions.assertSame(failure, thrown.getCause());
   }
 
+  /** Credentials whose getters change after the first read of each, as a mutable object could. */
+  private static final class ShiftingCredentials extends StsCredentials {
+    private final AtomicInteger reads = new AtomicInteger();
+    private final Instant firstExpiration;
+
+    ShiftingCredentials(Instant expiration) {
+      super("id", "secret", "token", expiration);
+      this.firstExpiration = expiration;
+    }
+
+    @Override
+    public String getAccessKeyId() {
+      return reads.getAndIncrement() == 0 ? "id" : "changed-id";
+    }
+
+    @Override
+    public String getAccessKeySecret() {
+      return reads.getAndIncrement() < 2 ? "secret" : " ";
+    }
+
+    @Override
+    public String getSecurityToken() {
+      return reads.get() < 3 ? "token" : null;
+    }
+
+    @Override
+    public Instant getExpiration() {
+      return reads.getAndIncrement() < 4 ? firstExpiration : Instant.EPOCH;
+    }
+  }
+
+  /** Credentials whose getters throw the given failure. */
+  private static final class ThrowingCredentials extends StsCredentials {
+    private final RuntimeException failure;
+
+    ThrowingCredentials(RuntimeException failure) {
+      super("id", "secret", "token");
+      this.failure = failure;
+    }
+
+    @Override
+    public String getSecurityToken() {
+      throw failure;
+    }
+  }
+
+  @Test
+  void servesAValidatedPlainCopyNotTheSuppliersObject() {
+    Instant expiration = clock.instant().plusSeconds(600);
+    ShiftingCredentials supplied = new ShiftingCredentials(expiration);
+    CredentialsRefresher refresher = refresherFor(new ScriptedSupplier().thenReturn(supplied));
+
+    StsCredentials served = refresher.get();
+
+    Assertions.assertNotSame(supplied, served);
+    Assertions.assertSame(StsCredentials.class, served.getClass());
+    Assertions.assertEquals("id", served.getAccessKeyId());
+    Assertions.assertEquals("secret", served.getAccessKeySecret());
+    Assertions.assertEquals("token", served.getSecurityToken());
+    Assertions.assertEquals(expiration, served.getExpiration());
+    Assertions.assertSame(served, refresher.get());
+    Assertions.assertEquals("id", refresher.get().getAccessKeyId());
+  }
+
+  @Test
+  void getterFailureWhileCredentialsAreServableKeepsServingThemAndRespectsRetrySpacing() {
+    RuntimeException failure = new IllegalStateException("getter failed");
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .thenReturn(plain("v1"))
+            .thenReturn(new ThrowingCredentials(failure))
+            .thenReturn(plain("v2"));
+    CredentialsRefresher refresher = refresherFor(supplier);
+    refresher.get();
+
+    clock.advance(INTERVAL);
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
+  }
+
+  @Test
+  void getterFailureWithoutServableCredentialsIsAnUnknownExceptionReplayedInTheWindow() {
+    RuntimeException failure = new IllegalStateException("getter failed");
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .thenReturn(new ThrowingCredentials(failure))
+            .thenReturn(plain("v1"));
+    CredentialsRefresher refresher = refresherFor(supplier);
+
+    UnknownException thrown = Assertions.assertThrows(UnknownException.class, refresher::get);
+
+    Assertions.assertSame(failure, thrown.getCause());
+    Assertions.assertSame(thrown, Assertions.assertThrows(UnknownException.class, refresher::get));
+    Assertions.assertEquals(1, supplier.calls());
+    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+  }
+
+  @Test
+  void substrateExceptionFromAGetterIsThrownUnchanged() {
+    InvalidArgumentException failure = new InvalidArgumentException("getter rejected");
+    CredentialsRefresher refresher =
+        refresherFor(new ScriptedSupplier().thenReturn(new ThrowingCredentials(failure)));
+
+    Assertions.assertSame(
+        failure, Assertions.assertThrows(InvalidArgumentException.class, refresher::get));
+  }
+
+  @Test
+  void aShortLivedResultIsRefreshedAtMostOncePerMinimumSpacingWhileServable() {
+    Duration lifetime = Duration.ofMillis(1250).minusNanos(1);
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .then(() -> expiring("v1", lifetime))
+            .thenReturn(plain("v2"));
+    CredentialsRefresher refresher = refresherFor(supplier);
+    refresher.get();
+
+    for (int i = 0; i < 50; i++) {
+      Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    }
+    clock.advance(Duration.ofSeconds(1).minusNanos(1));
+    for (int i = 0; i < 50; i++) {
+      Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    }
+    Assertions.assertEquals(1, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+  }
+
+  @Test
+  void aResultThatExpiresBeforeTheMinimumSpacingIsNeverServedAfterItsExpiration() {
+    RuntimeException failure = new IllegalStateException("down");
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .then(() -> expiring("v1", Duration.ofMillis(1)))
+            .thenFail(failure);
+    CredentialsRefresher refresher = refresherFor(supplier);
+    refresher.get();
+    for (int i = 0; i < 50; i++) {
+      Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    }
+    Assertions.assertEquals(1, supplier.calls());
+
+    clock.advance(Duration.ofMillis(1));
+    UnknownException thrown = Assertions.assertThrows(UnknownException.class, refresher::get);
+
+    Assertions.assertSame(failure, thrown.getCause());
+    Assertions.assertEquals(2, supplier.calls());
+  }
+
+  @Test
+  void aFailedRefreshOfAShortLivedResultNeverServesItAtOrAfterItsExpiration() {
+    Duration lifetime = Duration.ofMillis(1250).minusNanos(1);
+    RuntimeException failure = new IllegalStateException("down");
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().then(() -> expiring("v1", lifetime)).thenFail(failure);
+    CredentialsRefresher refresher = refresherFor(supplier);
+    refresher.get();
+
+    clock.advance(Duration.ofSeconds(1));
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(lifetime.minus(Duration.ofSeconds(1)).minusNanos(1));
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertThrows(UnknownException.class, refresher::get);
+  }
+
   @Test
   void firstFetchFailureIsRememberedForTheRetryWindowWithoutCallingTheSupplier() {
     RuntimeException failure = new IllegalStateException("issuer unavailable");

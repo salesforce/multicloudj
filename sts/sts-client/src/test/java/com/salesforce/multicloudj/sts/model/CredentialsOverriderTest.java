@@ -88,7 +88,11 @@ public class CredentialsOverriderTest {
             .build();
     Assertions.assertEquals(CredentialsType.SESSION, credentialsOverrider.getType());
     Assertions.assertNotNull(credentialsOverrider.getSessionCredentialsSupplier());
-    Assertions.assertSame(credentials, credentialsOverrider.getSessionCredentialsSupplier().get());
+    StsCredentials served = credentialsOverrider.getSessionCredentialsSupplier().get();
+    Assertions.assertEquals("key", served.getAccessKeyId());
+    Assertions.assertEquals("secret", served.getAccessKeySecret());
+    Assertions.assertEquals("token", served.getSecurityToken());
+    Assertions.assertEquals(expiration, served.getExpiration());
     Assertions.assertEquals(Duration.ofMinutes(30), credentialsOverrider.getRefreshInterval());
     Assertions.assertNull(credentialsOverrider.getSessionCredentials());
   }
@@ -281,7 +285,10 @@ public class CredentialsOverriderTest {
 
     Assertions.assertNotNull(credentials);
     Assertions.assertSame(credentials, overrider.getSessionCredentialsSupplier());
-    Assertions.assertSame(supplied, credentials.get());
+    StsCredentials served = credentials.get();
+    Assertions.assertEquals("key", served.getAccessKeyId());
+    Assertions.assertEquals("secret", served.getAccessKeySecret());
+    Assertions.assertEquals("token", served.getSecurityToken());
   }
 
   @Test
