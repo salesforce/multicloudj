@@ -19,6 +19,7 @@ import com.google.auth.oauth2.AccessToken;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
@@ -130,12 +131,12 @@ class RefreshableSessionCredentialsTest {
     supplier.failure.set(new IllegalStateException("issuer unavailable"));
     RefreshableSessionCredentials credentials = credentialsFor(supplier);
 
-    UnAuthorizedException thrown =
-        assertThrows(
-            UnAuthorizedException.class, () -> credentials.getRequestMetadata(URI_UNDER_TEST));
+    UnknownException thrown =
+        assertThrows(UnknownException.class, () -> credentials.getRequestMetadata(URI_UNDER_TEST));
+    assertTrue(thrown.isRetryable());
     assertInstanceOf(IllegalStateException.class, thrown.getCause());
-    assertThrows(UnAuthorizedException.class, credentials::refreshIfExpired);
-    assertThrows(UnAuthorizedException.class, credentials::refreshAccessToken);
+    assertThrows(UnknownException.class, credentials::refreshIfExpired);
+    assertThrows(UnknownException.class, credentials::refreshAccessToken);
   }
 
   @Test
@@ -171,7 +172,8 @@ class RefreshableSessionCredentialsTest {
     credentials.getRequestMetadata(URI_UNDER_TEST, DIRECT, callback);
 
     assertNull(callback.metadata);
-    assertInstanceOf(UnAuthorizedException.class, callback.failure);
+    assertInstanceOf(UnknownException.class, callback.failure);
+    assertInstanceOf(IllegalStateException.class, callback.failure.getCause());
   }
 
   @Test
@@ -317,7 +319,8 @@ class RefreshableSessionCredentialsTest {
     assertNull(capture.headers);
     assertNotNull(capture.failure);
     assertEquals(Status.Code.UNAUTHENTICATED, capture.failure.getCode());
-    assertInstanceOf(UnAuthorizedException.class, capture.failure.getCause());
+    assertInstanceOf(UnknownException.class, capture.failure.getCause());
+    assertInstanceOf(IllegalStateException.class, capture.failure.getCause().getCause());
   }
 
   @Test

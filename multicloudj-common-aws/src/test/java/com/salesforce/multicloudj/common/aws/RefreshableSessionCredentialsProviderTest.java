@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.common.aws;
 
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
@@ -112,13 +113,14 @@ public class RefreshableSessionCredentialsProviderTest {
               return new StsCredentials("key", "secret", "token");
             });
 
-    UnAuthorizedException thrown =
-        Assertions.assertThrows(UnAuthorizedException.class, provider::resolveCredentials);
+    UnknownException thrown =
+        Assertions.assertThrows(UnknownException.class, provider::resolveCredentials);
+    Assertions.assertTrue(thrown.isRetryable());
     Assertions.assertInstanceOf(IllegalStateException.class, thrown.getCause());
 
-    UnAuthorizedException repeated =
-        Assertions.assertThrows(UnAuthorizedException.class, provider::resolveCredentials);
-    Assertions.assertSame(thrown, repeated.getCause());
+    UnknownException repeated =
+        Assertions.assertThrows(UnknownException.class, provider::resolveCredentials);
+    Assertions.assertSame(thrown, repeated);
     Assertions.assertEquals(1, calls.get());
   }
 

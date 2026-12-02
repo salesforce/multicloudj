@@ -25,6 +25,7 @@ import com.google.cloud.storage.StorageOptions;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.RefreshableSessionCredentials;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
@@ -330,9 +331,11 @@ class GcpAccessTokenSignerTest {
               throw new IllegalStateException("issuer unavailable");
             });
 
-    assertThrows(
-        UnAuthorizedException.class,
-        () -> new GcpAccessTokenSigner().signerFor(options(credentials, transport)));
+    UnknownException thrown =
+        assertThrows(
+            UnknownException.class,
+            () -> new GcpAccessTokenSigner().signerFor(options(credentials, transport)));
+    assertInstanceOf(IllegalStateException.class, thrown.getCause());
     assertTrue(transport.urls.isEmpty());
   }
 

@@ -1,7 +1,7 @@
 package com.salesforce.multicloudj.sts.aws;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
-import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.sts.client.StsUtilities;
 import com.salesforce.multicloudj.sts.driver.FlowCollector;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
@@ -438,9 +438,11 @@ class AwsStsUtilitiesTest {
               throw new IllegalStateException("issuer unavailable");
             });
 
-    Assertions.assertThrows(
-        UnAuthorizedException.class,
-        () -> utilities.newCloudNativeAuthSignedRequest(sampleRequest()));
+    UnknownException thrown =
+        Assertions.assertThrows(
+            UnknownException.class,
+            () -> utilities.newCloudNativeAuthSignedRequest(sampleRequest()));
+    Assertions.assertInstanceOf(IllegalStateException.class, thrown.getCause());
   }
 
   private static StsUtilities refreshableStsUtil(Supplier<StsCredentials> supplier) {
