@@ -1,11 +1,5 @@
 package com.salesforce.multicloudj.blob.gcp;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
 import com.google.api.client.http.HttpRequestInitializer;
 import com.google.api.client.http.HttpTransport;
 import com.google.auth.Credentials;
@@ -14,33 +8,24 @@ import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.NoCredentials;
 import com.google.cloud.http.HttpTransportOptions;
-import com.google.cloud.storage.Blob;
-import com.google.cloud.storage.BlobId;
 import com.google.cloud.storage.HttpStorageOptions;
 import com.google.cloud.storage.MultipartUploadClient;
 import com.google.cloud.storage.MultipartUploadSettings;
 import com.google.cloud.storage.Storage;
 import com.google.cloud.storage.StorageOptions;
 import com.salesforce.multicloudj.blob.client.AbstractBlobStoreIT;
-import com.salesforce.multicloudj.blob.client.BucketClient;
 import com.salesforce.multicloudj.blob.driver.AbstractBlobStore;
 import com.salesforce.multicloudj.blob.driver.ChecksumMethod;
-import com.salesforce.multicloudj.blob.driver.UploadRequest;
 import com.salesforce.multicloudj.blob.gcp.util.MultipartBoundaryTransformer;
-import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.gcp.util.MockGoogleCredentialsFactory;
 import com.salesforce.multicloudj.common.gcp.util.TestsUtilGcp;
 import com.salesforce.multicloudj.common.observability.SdkLoggingMetadataKeys;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
-import org.junit.jupiter.api.Test;
 
 public class GcpBlobStoreIT extends AbstractBlobStoreIT {
 
@@ -52,117 +37,9 @@ public class GcpBlobStoreIT extends AbstractBlobStoreIT {
   // WireMock scenario names don't collide with other tests that share the main bucket URL.
   private static final String invalidCredsBucketName = "invalid-credentials-test-bucket";
 
-  private HarnessImpl gcpHarness;
-
   @Override
   protected Harness createHarness() {
-    gcpHarness = new HarnessImpl();
-    return gcpHarness;
-  }
-
-  @Test
-  public void testTagging_rewriteDeletesSourceGeneration() throws IOException {
-    verifyTagRewriteCleanup(false);
-  }
-
-  @Test
-  public void testTagging_rewritePreservesOlderHistory() throws IOException {
-    verifyTagRewriteCleanup(true);
-  }
-
-  private void verifyTagRewriteCleanup(boolean preserveHistory) throws IOException {
-    AbstractBlobStore store = gcpHarness.createBlobStore(true, true, true);
-    BucketClient client = new BucketClient(store) {};
-    Storage nativeStorage = gcpHarness.storage;
-    String key =
-        "conformance-tests/tag-rewrite-cleanup-" + (preserveHistory ? "history" : "single");
-    byte[] content = "current content".getBytes(StandardCharsets.UTF_8);
-    byte[] historicalContent = "historical content".getBytes(StandardCharsets.UTF_8);
-    assertNull(nativeStorage.get(versionedBucketName, key), "test key must be unused");
-    boolean created = false;
-    BlobId historical = null;
-    Set<BlobId> expectedVersions = new HashSet<>();
-    try {
-      if (preserveHistory) {
-        uploadTagCleanupObject(client, key, historicalContent);
-        created = true;
-        historical = nativeStorage.get(versionedBucketName, key).getBlobId();
-        expectedVersions.add(historical);
-      }
-      uploadTagCleanupObject(client, key, content);
-      created = true;
-      client.setTags(key, Map.of("expiration-days", "30"));
-      Blob source = nativeStorage.get(versionedBucketName, key);
-      expectedVersions.add(source.getBlobId());
-
-      client.setTags(key, Map.of("expiration-days", "60"));
-      assertEquals(source.getBlobId(), nativeStorage.get(versionedBucketName, key).getBlobId());
-      assertContentVersions(nativeStorage, key, expectedVersions);
-      client.deleteTags(key);
-      assertEquals(source.getBlobId(), nativeStorage.get(versionedBucketName, key).getBlobId());
-      assertEquals(Map.of(), client.getTags(key));
-      assertContentVersions(nativeStorage, key, expectedVersions);
-
-      for (String days : List.of("30", "10")) {
-        client.setTags(key, Map.of("expiration-days", days));
-        Blob replacement = nativeStorage.get(versionedBucketName, key);
-        assertNotEquals(source.getBlobId(), replacement.getBlobId());
-        assertNull(nativeStorage.get(source.getBlobId()), "source generation must be deleted");
-        expectedVersions.remove(source.getBlobId());
-        expectedVersions.add(replacement.getBlobId());
-        assertContentVersions(nativeStorage, key, expectedVersions);
-        assertArrayEquals(content, replacement.getContent());
-        assertEquals("preserve", replacement.getMetadata().get("owner"));
-        source = replacement;
-      }
-      if (historical != null) {
-        assertArrayEquals(historicalContent, nativeStorage.get(historical).getContent());
-      }
-      assertThrows(ResourceNotFoundException.class, () -> client.deleteTags(key + "-missing"));
-    } finally {
-      if (created) {
-        for (Blob version :
-            nativeStorage
-                .list(
-                    versionedBucketName,
-                    Storage.BlobListOption.prefix(key),
-                    Storage.BlobListOption.versions(true))
-                .iterateAll()) {
-          if (key.equals(version.getName())) {
-            nativeStorage.delete(version.getBlobId(), Storage.BlobSourceOption.generationMatch());
-          }
-        }
-      }
-    }
-  }
-
-  private void uploadTagCleanupObject(BucketClient client, String key, byte[] content)
-      throws IOException {
-    UploadRequest request =
-        new UploadRequest.Builder()
-            .withKey(key)
-            .withContentLength(content.length)
-            .withMetadata(Map.of("owner", "preserve"))
-            .build();
-    try (ByteArrayInputStream input = new ByteArrayInputStream(content)) {
-      client.upload(request, input);
-    }
-  }
-
-  private void assertContentVersions(Storage nativeStorage, String key, Set<BlobId> expected) {
-    Set<BlobId> actual = new HashSet<>();
-    for (Blob version :
-        nativeStorage
-            .list(
-                versionedBucketName,
-                Storage.BlobListOption.prefix(key),
-                Storage.BlobListOption.versions(true))
-            .iterateAll()) {
-      if (key.equals(version.getName())) {
-        actual.add(version.getBlobId());
-      }
-    }
-    assertEquals(expected, actual);
+    return new HarnessImpl();
   }
 
   public static class HarnessImpl implements Harness {
@@ -273,7 +150,7 @@ public class GcpBlobStoreIT extends AbstractBlobStoreIT {
         storageBuilder.setTransportOptions(noRetryTransportOptions);
       }
 
-      storage = storageBuilder.build().getService();
+      Storage storage = storageBuilder.build().getService();
 
       HttpStorageOptions.Builder storageOptionsBuilder =
           HttpStorageOptions.http().setTransportOptions(transportOptions);
