@@ -27,6 +27,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -113,6 +116,8 @@ public abstract class AbstractBlobBenchmarkTest {
   private static final String BLOB_KEY_SUFFIX = ".dat";
 
   private static final int BULK_DELETE_BATCH = 25;
+  private static final int STAGING_PARALLELISM = 8;
+  private static final int STAGING_TIMEOUT_SECONDS = 120;
 
   private static final int SMALL_COUNT = 100;
   private static final int MEDIUM_COUNT = 20;
@@ -196,6 +201,10 @@ public abstract class AbstractBlobBenchmarkTest {
 
   private Harness harness;
 
+  // JMH cannot inject the abstract benchmark state into a nested state, so the trial setup
+  // publishes itself here for per-invocation staging. Each fork runs a single trial.
+  private static volatile AbstractBlobBenchmarkTest activeBenchmark;
+
   @Setup(Level.Trial)
   public void setupBenchmark(BenchmarkParams params) {
     logger.info("Creating {} sync blob store", getProviderId());
@@ -209,6 +218,7 @@ public abstract class AbstractBlobBenchmarkTest {
       cleanupBenchmarkData();
       initBlobPayloads();
       stageCorpusFor(benchmarkMethod(params));
+      activeBenchmark = this;
     } catch (Exception e) {
       throw new RuntimeException("Failed to setup benchmark", e);
     }
@@ -223,6 +233,7 @@ public abstract class AbstractBlobBenchmarkTest {
 
   @TearDown(Level.Trial)
   public void teardownBenchmark() {
+    activeBenchmark = null;
     try {
       cleanupBenchmarkData();
       if (harness != null) {
@@ -565,30 +576,59 @@ public abstract class AbstractBlobBenchmarkTest {
   }
 
   /**
-   * Bulk-delete lifecycle: upload a batch then delete it in one {@code delete(Collection)} call.
-   * The bulk-delete API had no benchmark; it guards the {@literal >}1000-object batching path.
-   * Single-threaded and upload-bundled by design — the shared @State precludes per-invocation
-   * staging of delete-only targets, so upload cost is included and documented rather than hidden.
+   * Per-thread batch staged before each {@code benchmarkBulkDelete} invocation so the measured
+   * region is the {@code delete(Collection)} call alone.
+   */
+  @State(Scope.Thread)
+  public static class BulkDeleteBatch {
+    private ExecutorService stagingPool;
+    private List<BlobIdentifier> ids;
+
+    @Setup(Level.Trial)
+    public void startStagingPool() {
+      stagingPool = Executors.newFixedThreadPool(STAGING_PARALLELISM);
+    }
+
+    @Setup(Level.Invocation)
+    public void stage() {
+      ids = activeBenchmark.uploadBulkDeleteBatch(stagingPool);
+    }
+
+    @TearDown(Level.Trial)
+    public void stopStagingPool() {
+      stagingPool.shutdownNow();
+    }
+  }
+
+  private List<BlobIdentifier> uploadBulkDeleteBatch(ExecutorService pool) {
+    List<BlobIdentifier> ids = new ArrayList<>(BULK_DELETE_BATCH);
+    List<Future<UploadResponse>> uploads = new ArrayList<>(BULK_DELETE_BATCH);
+    for (int i = 0; i < BULK_DELETE_BATCH; i++) {
+      String key = BULK_DELETE_PREFIX + nextBulkDeleteId.incrementAndGet() + BLOB_KEY_SUFFIX;
+      ids.add(new BlobIdentifier(key, null));
+      UploadRequest request =
+          new UploadRequest.Builder().withKey(key).withContentLength(smallBlob.length).build();
+      uploads.add(pool.submit(() -> bucketClient.upload(request, smallBlob)));
+    }
+    try {
+      for (Future<UploadResponse> upload : uploads) {
+        upload.get(STAGING_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      }
+    } catch (Exception e) {
+      throw new RuntimeException("Failed to stage bulk delete batch", e);
+    }
+    return ids;
+  }
+
+  /**
+   * Deletes a pre-staged batch of {@value #BULK_DELETE_BATCH} small objects in one
+   * {@code delete(Collection)} call.
    */
   @Benchmark
   @Threads(1)
-  public void benchmarkBulkDelete(Blackhole bh) {
-    List<BlobIdentifier> ids = new ArrayList<>(BULK_DELETE_BATCH);
-    try {
-      for (int i = 0; i < BULK_DELETE_BATCH; i++) {
-        String key = BULK_DELETE_PREFIX + nextBulkDeleteId.incrementAndGet() + BLOB_KEY_SUFFIX;
-        try (InputStream is = new ByteArrayInputStream(smallBlob)) {
-          UploadRequest request =
-              new UploadRequest.Builder().withKey(key).withContentLength(smallBlob.length).build();
-          bucketClient.upload(request, is);
-        }
-        ids.add(new BlobIdentifier(key, null));
-      }
-      bucketClient.delete(ids);
-      bh.consume(ids.size());
-    } catch (Exception e) {
-      throw new RuntimeException("Benchmark bulk delete failed", e);
-    }
+  public void benchmarkBulkDelete(BulkDeleteBatch batch, Blackhole bh) {
+    bucketClient.delete(batch.ids);
+    bh.consume(batch.ids.size());
   }
 
   private static String pickRandom(List<String> keys) {
