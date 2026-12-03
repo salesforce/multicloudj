@@ -84,6 +84,9 @@ import com.salesforce.multicloudj.kms.model.PrincipalType;
 import com.salesforce.multicloudj.kms.model.ProtectionLevel;
 import com.salesforce.multicloudj.kms.model.WrappingAlgorithm;
 import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
+import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import com.salesforce.multicloudj.sts.model.CredentialsType;
+import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.io.IOException;
 import java.net.URI;
 import java.security.KeyPairGenerator;
@@ -1094,5 +1097,39 @@ class GcpKmsTest {
     assertEquals(2.0, encrypt.getRetryDelayMultiplier());
     assertEquals(Duration.ofMillis(900), encrypt.getMaxRetryDelayDuration());
     assertEquals(Duration.ZERO, encrypt.getTotalTimeoutDuration());
+  }
+
+  @Test
+  void builtClientRetriesPerRetryConfig() {
+    WireMockServer server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+    server.start();
+    try {
+      server.stubFor(WireMock.any(WireMock.anyUrl()).willReturn(WireMock.status(503)));
+      StsCredentials sessionCredentials = new StsCredentials("key-id", "secret", "token");
+      GcpKms built =
+          new GcpKms.Builder()
+              .withKeyContainer(KEY_RING)
+              .withEndpoint(URI.create("http://localhost:" + server.port()))
+              .withCredentialsOverrider(
+                  new CredentialsOverrider.Builder(CredentialsType.SESSION)
+                      .withSessionCredentials(sessionCredentials)
+                      .build())
+              .withRetryConfig(
+                  RetryConfig.builder()
+                      .mode(RetryConfig.Mode.FIXED)
+                      .maxAttempts(3)
+                      .fixedDelayMillis(1)
+                      .build())
+              .build();
+      try {
+        assertThrows(ApiException.class, () -> built.doEnableKey(keyRef("my-key")));
+      } finally {
+        built.close();
+      }
+
+      assertEquals(3, server.getAllServeEvents().size());
+    } finally {
+      server.stop();
+    }
   }
 }
