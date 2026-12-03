@@ -20,11 +20,12 @@ import lombok.Getter;
  * a {@link Supplier}, not both. Fixed credentials are used as they are for the lifetime of the
  * client. With a supplier, the caller obtains the credentials from a source only it can reach, and
  * the SDK calls the supplier again when the credentials it last returned need refreshing, so
- * long-lived clients keep working after those credentials expire. The supplier requires a refresh
- * interval. Refreshing is lazy and driven by use: a client that is idle does not call the
- * supplier. Credentials that carry an expiration ({@link StsCredentials#getExpiration()}) are
- * refreshed after the smaller of the refresh interval and 80% of their remaining lifetime.
- * Credentials without one are refreshed after the refresh interval.
+ * long-lived clients keep working after those credentials expire. The credentials the supplier
+ * returns must carry an expiration ({@link StsCredentials#getExpiration()}): they are refreshed
+ * after 80% of their remaining lifetime has elapsed and are never used at or after the expiration.
+ * A supplier whose credentials do not expire should report the instant at which it wants to be
+ * asked again. Refreshing is lazy and driven by use: a client that is idle does not call the
+ * supplier.
  */
 @Getter
 public class CredentialsOverrider {
@@ -34,7 +35,6 @@ public class CredentialsOverrider {
   protected Integer durationSeconds;
   protected String sessionName;
   protected Supplier<String> webIdentityTokenSupplier;
-  protected Duration refreshInterval;
   protected Duration refreshWaitTimeout;
 
   @Getter(AccessLevel.NONE)
@@ -47,15 +47,12 @@ public class CredentialsOverrider {
     this.durationSeconds = builder.durationSeconds;
     this.webIdentityTokenSupplier = builder.webIdentityTokenSupplier;
     this.sessionName = builder.sessionName;
-    this.refreshInterval = builder.refreshInterval;
     this.refreshWaitTimeout = builder.refreshWaitTimeout;
     this.credentialsRefresher =
         builder.sessionCredentialsSupplier == null
             ? null
             : new CredentialsRefresher(
-                builder.sessionCredentialsSupplier,
-                builder.refreshInterval,
-                builder.refreshWaitTimeout);
+                builder.sessionCredentialsSupplier, builder.refreshWaitTimeout);
   }
 
   /**
@@ -76,7 +73,6 @@ public class CredentialsOverrider {
     protected String sessionName;
     protected Supplier<String> webIdentityTokenSupplier;
     private Supplier<StsCredentials> sessionCredentialsSupplier;
-    private Duration refreshInterval;
     private Duration refreshWaitTimeout;
 
     public Builder(CredentialsType type) {
@@ -111,10 +107,11 @@ public class CredentialsOverrider {
     /**
      * Sets the supplier that returns fresh session credentials, as an alternative to fixed
      * credentials. Only valid for {@link CredentialsType#SESSION}, it cannot be combined with
-     * {@link #withSessionCredentials(StsCredentials)}, and it requires {@link
-     * #withRefreshInterval(Duration)}.
+     * {@link #withSessionCredentials(StsCredentials)}.
      *
-     * <p>The returned credentials must carry a non-blank security token. The access key id and
+     * <p>The returned credentials must carry a non-blank security token and an expiration in the
+     * future; the SDK refreshes them after 80% of their remaining lifetime and never uses them at
+     * or after the expiration. The access key id and
      * secret are passed through unchanged, and each provider validates the values it uses. A result
      * without a security token counts as a failed fetch, and the previous credentials stay in use.
      * A supplier that knows when the credentials expire should set {@link
@@ -133,19 +130,6 @@ public class CredentialsOverrider {
     public Builder withSessionCredentialsSupplier(
         Supplier<StsCredentials> sessionCredentialsSupplier) {
       this.sessionCredentialsSupplier = sessionCredentialsSupplier;
-      return this;
-    }
-
-    /**
-     * Sets the longest time the SDK keeps using the credentials the supplier returned before it
-     * calls the supplier again. The call happens on the first use after that time, and sooner when
-     * the credentials carry an expiration: they are refreshed after 80% of their remaining
-     * lifetime if that is shorter. Required with, and only valid together with, {@link
-     * #withSessionCredentialsSupplier(Supplier)}. {@link #build()} rejects an interval too large
-     * for the SDK's time arithmetic.
-     */
-    public Builder withRefreshInterval(Duration refreshInterval) {
-      this.refreshInterval = refreshInterval;
       return this;
     }
 
@@ -170,20 +154,13 @@ public class CredentialsOverrider {
 
     private void validate() {
       if (type != CredentialsType.SESSION) {
-        if (sessionCredentialsSupplier != null
-            || refreshInterval != null
-            || refreshWaitTimeout != null) {
+        if (sessionCredentialsSupplier != null || refreshWaitTimeout != null) {
           throw new InvalidArgumentException(
-              "sessionCredentialsSupplier, refreshInterval and refreshWaitTimeout are only valid"
-                  + " for SESSION");
+              "sessionCredentialsSupplier and refreshWaitTimeout are only valid for SESSION");
         }
         return;
       }
       if (sessionCredentialsSupplier == null) {
-        if (refreshInterval != null) {
-          throw new InvalidArgumentException(
-              "refreshInterval is only valid together with sessionCredentialsSupplier");
-        }
         if (refreshWaitTimeout != null) {
           throw new InvalidArgumentException(
               "refreshWaitTimeout is only valid together with sessionCredentialsSupplier");
@@ -193,10 +170,6 @@ public class CredentialsOverrider {
       if (sessionCredentials != null) {
         throw new InvalidArgumentException(
             "fixed session credentials cannot be combined with sessionCredentialsSupplier");
-      }
-      if (refreshInterval == null || refreshInterval.isZero() || refreshInterval.isNegative()) {
-        throw new InvalidArgumentException(
-            "refreshInterval must be provided and positive with sessionCredentialsSupplier");
       }
       if (refreshWaitTimeout != null
           && (refreshWaitTimeout.isZero() || refreshWaitTimeout.isNegative())) {

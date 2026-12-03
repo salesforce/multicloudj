@@ -30,7 +30,8 @@ import org.junit.jupiter.api.Test;
 
 class CredentialsRefresherTest {
 
-  private static final Duration INTERVAL = Duration.ofSeconds(60);
+  private static final Duration LIFETIME = Duration.ofSeconds(100);
+  private static final Duration REFRESH_DELAY = Duration.ofSeconds(80);
   private static final long WAIT_SECONDS = 10;
 
   private MutableClock clock;
@@ -82,8 +83,20 @@ class CredentialsRefresherTest {
     }
   }
 
-  private static StsCredentials plain(String id) {
-    return new StsCredentials(id, "secret", "token");
+  /** Credentials that expire {@link #LIFETIME} after the moment the supplier returns them. */
+  private final class FreshCredentials extends StsCredentials {
+    FreshCredentials(String id) {
+      super(id, "secret", "token");
+    }
+
+    @Override
+    public Instant getExpiration() {
+      return clock.instant().plus(LIFETIME);
+    }
+  }
+
+  private StsCredentials fresh(String id) {
+    return new FreshCredentials(id);
   }
 
   private StsCredentials expiring(String id, Duration lifetimeFromNow) {
@@ -91,12 +104,12 @@ class CredentialsRefresherTest {
   }
 
   private CredentialsRefresher refresherFor(Supplier<StsCredentials> supplier) {
-    return new CredentialsRefresher(supplier, INTERVAL, clock);
+    return new CredentialsRefresher(supplier, null, clock);
   }
 
   @Test
   void doesNotCallSupplierAtConstruction() {
-    ScriptedSupplier supplier = new ScriptedSupplier().thenReturn(plain("v1"));
+    ScriptedSupplier supplier = new ScriptedSupplier().thenReturn(fresh("v1"));
 
     refresherFor(supplier);
 
@@ -104,13 +117,13 @@ class CredentialsRefresherTest {
   }
 
   @Test
-  void firstCallFetchesAndCachesWithinInterval() {
+  void firstCallFetchesAndCachesBeforeTheRefreshTime() {
     ScriptedSupplier supplier =
-        new ScriptedSupplier().thenReturn(plain("v1")).thenReturn(plain("v2"));
+        new ScriptedSupplier().thenReturn(fresh("v1")).thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     StsCredentials first = refresher.get();
-    clock.advance(INTERVAL.minusNanos(1));
+    clock.advance(REFRESH_DELAY.minusNanos(1));
     StsCredentials second = refresher.get();
 
     Assertions.assertEquals("v1", first.getAccessKeyId());
@@ -119,13 +132,13 @@ class CredentialsRefresherTest {
   }
 
   @Test
-  void refreshesOnceTheIntervalHasElapsed() {
+  void refreshesOnceTheRefreshTimeHasBeenReached() {
     ScriptedSupplier supplier =
-        new ScriptedSupplier().thenReturn(plain("v1")).thenReturn(plain("v2"));
+        new ScriptedSupplier().thenReturn(fresh("v1")).thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     StsCredentials refreshed = refresher.get();
 
     Assertions.assertEquals("v2", refreshed.getAccessKeyId());
@@ -142,7 +155,7 @@ class CredentialsRefresherTest {
                 () -> {
                   entered.countDown();
                   await(release);
-                  return plain("v1");
+                  return fresh("v1");
                 });
     CredentialsRefresher refresher = refresherFor(supplier);
 
@@ -165,16 +178,16 @@ class CredentialsRefresherTest {
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .then(
                 () -> {
                   entered.countDown();
                   await(release);
-                  return plain("v2");
+                  return fresh("v2");
                 });
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
 
     Future<StsCredentials> refreshing = executor.submit(refresher::get);
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
@@ -199,7 +212,7 @@ class CredentialsRefresherTest {
   void firstFetchFailurePropagatesAndLaterCallRecovers() {
     RuntimeException failure = new IllegalStateException("issuer unavailable");
     ScriptedSupplier supplier =
-        new ScriptedSupplier().thenFail(failure).thenReturn(plain("v1"));
+        new ScriptedSupplier().thenFail(failure).thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     UnknownException thrown =
@@ -207,7 +220,7 @@ class CredentialsRefresherTest {
 
     Assertions.assertSame(failure, thrown.getCause());
     Assertions.assertTrue(thrown.isRetryable());
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
   }
@@ -250,12 +263,12 @@ class CredentialsRefresherTest {
   @Test
   void substrateExceptionFromSupplierIsReplayedAsTheSameInstanceInsideTheWindow() {
     DeadlineExceededException failure = new DeadlineExceededException("slow issuer");
-    ScriptedSupplier supplier = new ScriptedSupplier().thenFail(failure).thenReturn(plain("v1"));
+    ScriptedSupplier supplier = new ScriptedSupplier().thenFail(failure).thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
     Assertions.assertSame(
         failure, Assertions.assertThrows(DeadlineExceededException.class, refresher::get));
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
     Assertions.assertSame(
         failure, Assertions.assertThrows(DeadlineExceededException.class, refresher::get));
     Assertions.assertEquals(1, supplier.calls());
@@ -269,17 +282,17 @@ class CredentialsRefresherTest {
   void substrateExceptionFromSupplierWhileCredentialsAreServableKeepsServingThem() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .thenFail(new InvalidArgumentException("bad request"))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
@@ -293,12 +306,12 @@ class CredentialsRefresherTest {
     DeadlineExceededException failure = new DeadlineExceededException("slow issuer");
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .thenFail(failure)
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
-    clock.advance(INTERVAL.multipliedBy(2));
+    clock.advance(LIFETIME);
 
     Assertions.assertSame(
         failure, Assertions.assertThrows(DeadlineExceededException.class, refresher::get));
@@ -306,7 +319,7 @@ class CredentialsRefresherTest {
         failure, Assertions.assertThrows(DeadlineExceededException.class, refresher::get));
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
   }
 
@@ -316,6 +329,7 @@ class CredentialsRefresherTest {
       null,
       new StsCredentials("id", "secret", null),
       new StsCredentials("id", "secret", "  "),
+      new StsCredentials("id", "secret", "token"),
       expiring("expired", Duration.ZERO)
     };
     for (StsCredentials violation : violations) {
@@ -331,12 +345,12 @@ class CredentialsRefresherTest {
 
   @Test
   void nullFromSupplierOnFirstFetchIsAFailureAndNotCached() {
-    ScriptedSupplier supplier = new ScriptedSupplier().then(() -> null).thenReturn(plain("v1"));
+    ScriptedSupplier supplier = new ScriptedSupplier().then(() -> null).thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
   }
 
@@ -344,17 +358,17 @@ class CredentialsRefresherTest {
   void refreshFailureBeforeCutoffServesLastGoodAndRespectsRetrySpacing() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .thenFail(new IllegalStateException("down"))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
@@ -364,102 +378,110 @@ class CredentialsRefresherTest {
   }
 
   @Test
-  void retrySpacingNeverExceedsTheRefreshInterval() {
-    Duration shortInterval = Duration.ofSeconds(3);
-    ScriptedSupplier supplier =
-        new ScriptedSupplier()
-            .thenReturn(plain("v1"))
-            .thenFail(new IllegalStateException("down"))
-            .thenReturn(plain("v2"));
-    CredentialsRefresher refresher = new CredentialsRefresher(supplier, shortInterval, clock);
-    refresher.get();
-
-    clock.advance(shortInterval);
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(2, supplier.calls());
-
-    clock.advance(shortInterval.minusNanos(1));
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(2, supplier.calls());
-
-    clock.advance(Duration.ofNanos(1));
-    Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
-  }
-
-  @Test
   void nullFromSupplierOnRefreshKeepsServingLastGood() {
     ScriptedSupplier supplier =
-        new ScriptedSupplier().thenReturn(plain("v1")).then(() -> null);
+        new ScriptedSupplier().thenReturn(fresh("v1")).then(() -> null);
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
 
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
   }
 
   @Test
-  void plainCredentialsAreServedUntilTwiceTheIntervalThenFailureIsThrown() {
-    RuntimeException failure = new IllegalStateException("down");
-    ScriptedSupplier supplier = new ScriptedSupplier().thenReturn(plain("v1")).thenFail(failure);
-    CredentialsRefresher refresher = refresherFor(supplier);
-    refresher.get();
-
-    clock.advance(INTERVAL.multipliedBy(2).minusNanos(1));
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-
-    clock.advance(Duration.ofNanos(1));
-    UnknownException thrown =
-        Assertions.assertThrows(UnknownException.class, refresher::get);
-    Assertions.assertSame(failure, thrown.getCause());
-  }
-
-  @Test
-  void credentialsWithAnUnknownExpirationUseTheIntervalOnly() {
-    RuntimeException failure = new IllegalStateException("down");
+  void aMissingExpirationIsAFailedFetchThatIsNotRetryableAndNotCached() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .then(() -> new StsCredentials("v1", "secret", "token", null))
-            .thenFail(failure);
+            .then(() -> new StsCredentials("key-id-value", "secret-value", "token"))
+            .thenReturn(fresh("v1"));
+    CredentialsRefresher refresher = refresherFor(supplier);
+
+    UnAuthorizedException thrown =
+        Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
+
+    Assertions.assertFalse(thrown.isRetryable());
+    Assertions.assertTrue(
+        thrown.getMessage().contains("expiration"), "unexpected message: " + thrown.getMessage());
+    Assertions.assertFalse(thrown.getMessage().contains("secret-value"));
+    Assertions.assertFalse(thrown.getMessage().contains("key-id-value"));
+    Assertions.assertSame(
+        thrown, Assertions.assertThrows(UnAuthorizedException.class, refresher::get));
+    Assertions.assertEquals(1, supplier.calls());
+
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+  }
+
+  @Test
+  void aMissingExpirationOnRefreshKeepsServingTheLastGoodCredentials() {
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .thenReturn(fresh("v1"))
+            .then(() -> new StsCredentials("v2", "secret", "token"))
+            .thenReturn(fresh("v3"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(INTERVAL.minusNanos(1));
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(1, supplier.calls());
-
-    clock.advance(Duration.ofNanos(1));
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(INTERVAL);
-    UnknownException thrown =
-        Assertions.assertThrows(UnknownException.class, refresher::get);
-    Assertions.assertSame(failure, thrown.getCause());
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertEquals("v3", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
+  }
+
+  @Test
+  void aMissingExpirationWithoutServableCredentialsIsReplayedInsideTheWindow() {
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .thenReturn(fresh("v1"))
+            .then(() -> new StsCredentials("v2", "secret", "token"))
+            .thenReturn(fresh("v3"));
+    CredentialsRefresher refresher = refresherFor(supplier);
+    refresher.get();
+    clock.advance(LIFETIME);
+
+    UnAuthorizedException first =
+        Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
+    Assertions.assertSame(
+        first, Assertions.assertThrows(UnAuthorizedException.class, refresher::get));
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertEquals("v3", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
   }
 
   @Test
   void recoversAfterTheCutoffOnceTheSupplierWorksAgain() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .thenFail(new IllegalStateException("down"))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
-    clock.advance(INTERVAL.multipliedBy(2));
+    clock.advance(LIFETIME);
     Assertions.assertThrows(UnknownException.class, refresher::get);
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
   }
 
   @Test
-  void expiryShorterThanTheIntervalRefreshesAtEightyPercentOfLifetime() {
+  void refreshesAtEightyPercentOfTheLifetimeAndNotBefore() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
             .then(() -> expiring("v1", Duration.ofSeconds(20)))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
@@ -473,33 +495,16 @@ class CredentialsRefresherTest {
   }
 
   @Test
-  void expiryLongerThanTheIntervalRefreshesAtTheInterval() {
-    ScriptedSupplier supplier =
-        new ScriptedSupplier()
-            .then(() -> expiring("v1", Duration.ofSeconds(600)))
-            .thenReturn(plain("v2"));
-    CredentialsRefresher refresher = refresherFor(supplier);
-    refresher.get();
-
-    clock.advance(INTERVAL.minusNanos(1));
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(1, supplier.calls());
-
-    clock.advance(Duration.ofNanos(1));
-    Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
-  }
-
-  @Test
   void alreadyExpiredCredentialsAreRejectedAndNotCached() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
             .then(() -> expiring("expired", Duration.ZERO))
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
   }
 
@@ -517,9 +522,45 @@ class CredentialsRefresherTest {
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
 
     clock.advance(Duration.ofNanos(1));
-    UnknownException thrown =
+    UnknownException atExpiration =
         Assertions.assertThrows(UnknownException.class, refresher::get);
-    Assertions.assertSame(failure, thrown.getCause());
+    Assertions.assertSame(failure, atExpiration.getCause());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertSame(
+        atExpiration, Assertions.assertThrows(UnknownException.class, refresher::get));
+    Assertions.assertEquals(3, supplier.calls());
+  }
+
+  @Test
+  void aFailingRefreshRetriesEveryRetrySpacingUntilTheExpirationThenFailsClosed() {
+    RuntimeException failure = new IllegalStateException("down");
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .then(() -> expiring("v1", Duration.ofSeconds(100)))
+            .thenFail(failure);
+    CredentialsRefresher refresher = refresherFor(supplier);
+    refresher.get();
+
+    clock.advance(REFRESH_DELAY);
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
+
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
+    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertThrows(UnknownException.class, refresher::get);
+    Assertions.assertEquals(4, supplier.calls());
   }
 
   /** Credentials whose getters change after the first read of each, as a mutable object could. */
@@ -591,17 +632,17 @@ class CredentialsRefresherTest {
     RuntimeException failure = new IllegalStateException("getter failed");
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .thenReturn(new ThrowingCredentials(failure))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
@@ -616,7 +657,7 @@ class CredentialsRefresherTest {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
             .thenReturn(new ThrowingCredentials(failure))
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     UnknownException thrown = Assertions.assertThrows(UnknownException.class, refresher::get);
@@ -624,7 +665,7 @@ class CredentialsRefresherTest {
     Assertions.assertSame(failure, thrown.getCause());
     Assertions.assertSame(thrown, Assertions.assertThrows(UnknownException.class, refresher::get));
     Assertions.assertEquals(1, supplier.calls());
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
   }
 
@@ -644,7 +685,7 @@ class CredentialsRefresherTest {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
             .then(() -> expiring("v1", lifetime))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
@@ -707,12 +748,12 @@ class CredentialsRefresherTest {
   void firstFetchFailureIsRememberedForTheRetryWindowWithoutCallingTheSupplier() {
     RuntimeException failure = new IllegalStateException("issuer unavailable");
     ScriptedSupplier supplier =
-        new ScriptedSupplier().thenFail(failure).thenReturn(plain("v1"));
+        new ScriptedSupplier().thenFail(failure).thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
     UnknownException first =
         Assertions.assertThrows(UnknownException.class, refresher::get);
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
     UnknownException second =
         Assertions.assertThrows(UnknownException.class, refresher::get);
 
@@ -730,17 +771,17 @@ class CredentialsRefresherTest {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
             .thenFail(new IllegalStateException("down"))
-            .thenReturn(plain("v1"))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v1"))
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     Assertions.assertThrows(UnknownException.class, refresher::get);
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
     Assertions.assertEquals(3, supplier.calls());
   }
@@ -751,15 +792,15 @@ class CredentialsRefresherTest {
         new ScriptedSupplier()
             .thenFail(new IllegalStateException("down"))
             .thenFail(new IllegalStateException("still down"))
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
     Assertions.assertThrows(UnknownException.class, refresher::get);
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertThrows(UnknownException.class, refresher::get);
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
     Assertions.assertThrows(UnknownException.class, refresher::get);
     Assertions.assertEquals(2, supplier.calls());
 
@@ -773,18 +814,18 @@ class CredentialsRefresherTest {
     RuntimeException failure = new IllegalStateException("down");
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .thenFail(failure)
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
-    clock.advance(INTERVAL.multipliedBy(2));
+    clock.advance(LIFETIME);
     UnknownException first =
         Assertions.assertThrows(UnknownException.class, refresher::get);
     Assertions.assertSame(failure, first.getCause());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING.minusNanos(1));
+    clock.advance(CredentialsRefresher.RETRY_SPACING.minusNanos(1));
     UnknownException second =
         Assertions.assertThrows(UnknownException.class, refresher::get);
     Assertions.assertSame(first, second);
@@ -796,37 +837,19 @@ class CredentialsRefresherTest {
   }
 
   @Test
-  void rememberedFailureWindowNeverExceedsTheRefreshInterval() {
-    Duration shortInterval = Duration.ofSeconds(3);
-    ScriptedSupplier supplier =
-        new ScriptedSupplier()
-            .thenFail(new IllegalStateException("down"))
-            .thenReturn(plain("v1"));
-    CredentialsRefresher refresher = new CredentialsRefresher(supplier, shortInterval, clock);
-    Assertions.assertThrows(UnknownException.class, refresher::get);
-
-    clock.advance(shortInterval.minusNanos(1));
-    Assertions.assertThrows(UnknownException.class, refresher::get);
-    Assertions.assertEquals(1, supplier.calls());
-
-    clock.advance(Duration.ofNanos(1));
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-  }
-
-  @Test
   void failureWhileCredentialsAreServableIsNotRememberedPastTheCutoff() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .thenFail(new IllegalStateException("down"))
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
 
     Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
     Assertions.assertEquals(3, supplier.calls());
@@ -845,7 +868,7 @@ class CredentialsRefresherTest {
                   await(release);
                   throw failure;
                 })
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     List<Future<StsCredentials>> results = new ArrayList<>();
@@ -869,15 +892,15 @@ class CredentialsRefresherTest {
     RuntimeException failure = new IllegalStateException("down");
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .then(
                 () -> {
-                  clock.advance(INTERVAL.multipliedBy(2));
+                  clock.advance(LIFETIME);
                   throw failure;
                 });
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
 
     UnknownException thrown =
         Assertions.assertThrows(UnknownException.class, refresher::get);
@@ -898,7 +921,7 @@ class CredentialsRefresherTest {
     RuntimeException failure = new IllegalStateException("down");
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .then(
                 () -> {
                   entered.countDown();
@@ -907,11 +930,11 @@ class CredentialsRefresherTest {
                 });
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     List<Future<StsCredentials>> results = new ArrayList<>();
     results.add(executor.submit(refresher::get));
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     for (int i = 0; i < 5; i++) {
       results.add(executor.submit(refresher::get));
     }
@@ -936,14 +959,14 @@ class CredentialsRefresherTest {
                   clock.advance(Duration.ofSeconds(20));
                   return new StsCredentials("slow", "secret", "token", expiration);
                 })
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
 
     Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
     Assertions.assertEquals(1, supplier.calls());
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
   }
 
@@ -951,10 +974,11 @@ class CredentialsRefresherTest {
   void credentialsWithoutAnAccessKeyIdOrSecretAreAcceptedAsLongAsTheyHaveAToken() {
     String[][] values = {{"", ""}, {null, null}, {"   ", "secret-value"}, {"key-id-value", null}};
     for (String[] value : values) {
+      Instant expiration = clock.instant().plus(LIFETIME);
       ScriptedSupplier supplier =
           new ScriptedSupplier()
-              .thenReturn(new StsCredentials(value[0], value[1], "token-1"))
-              .thenReturn(new StsCredentials(value[0], value[1], "token-2"));
+              .thenReturn(new StsCredentials(value[0], value[1], "token-1", expiration))
+              .thenReturn(new StsCredentials(value[0], value[1], "token-2", expiration));
       CredentialsRefresher refresher = refresherFor(supplier);
 
       StsCredentials first = refresher.get();
@@ -966,7 +990,7 @@ class CredentialsRefresherTest {
       Assertions.assertSame(first, refresher.get());
       Assertions.assertEquals(1, supplier.calls());
 
-      clock.advance(INTERVAL);
+      clock.advance(REFRESH_DELAY);
       Assertions.assertEquals("token-2", refresher.get().getSecurityToken());
       Assertions.assertEquals(2, supplier.calls());
     }
@@ -974,14 +998,15 @@ class CredentialsRefresherTest {
 
   @Test
   void credentialsWithoutASecurityTokenAreAFailedFetch() {
+    Instant expiration = clock.instant().plus(LIFETIME);
     StsCredentials[] unusable = {
-      new StsCredentials("key-id-value", "secret-value", null),
-      new StsCredentials("key-id-value", "secret-value", ""),
-      new StsCredentials("key-id-value", "secret-value", "   ")
+      new StsCredentials("key-id-value", "secret-value", null, expiration),
+      new StsCredentials("key-id-value", "secret-value", "", expiration),
+      new StsCredentials("key-id-value", "secret-value", "   ", expiration)
     };
     for (StsCredentials credentials : unusable) {
       ScriptedSupplier supplier =
-          new ScriptedSupplier().thenReturn(credentials).thenReturn(plain("v1"));
+          new ScriptedSupplier().thenReturn(credentials).thenReturn(fresh("v1"));
       CredentialsRefresher refresher = refresherFor(supplier);
 
       UnAuthorizedException thrown =
@@ -994,24 +1019,23 @@ class CredentialsRefresherTest {
       Assertions.assertFalse(thrown.getMessage().contains("key-id-value"));
       Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
       Assertions.assertEquals(1, supplier.calls());
-      clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+      clock.advance(CredentialsRefresher.RETRY_SPACING);
       Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     }
   }
 
   @Test
   void credentialsWithoutASecurityTokenDoNotReplaceTheLastGoodCredentials() {
-    Duration interval = Duration.ofSeconds(300);
-    Instant expiration = clock.instant().plusSeconds(1800);
+    Instant expiration = clock.instant().plus(LIFETIME);
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(new StsCredentials("v1", "secret", "token", expiration))
+            .thenReturn(fresh("v1"))
             .thenReturn(new StsCredentials("v2", "secret", "", expiration))
-            .thenReturn(new StsCredentials("v3", "secret", "token", expiration));
-    CredentialsRefresher refresher = new CredentialsRefresher(supplier, interval, clock);
+            .thenReturn(fresh("v3"));
+    CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(Duration.ofSeconds(301));
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
@@ -1019,59 +1043,32 @@ class CredentialsRefresherTest {
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(Duration.ofSeconds(10));
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v3", refresher.get().getAccessKeyId());
     Assertions.assertEquals(3, supplier.calls());
   }
 
   @Test
-  void slowSupplierResultWithoutAnExpirationIsCachedFromTheEndOfTheCall() {
-    Duration interval = Duration.ofSeconds(10);
+  void slowSupplierResultIsServableUntilItsExpirationMeasuredFromTheEndOfTheCall() {
     ScriptedSupplier supplier =
         new ScriptedSupplier()
             .then(
                 () -> {
                   clock.advance(Duration.ofSeconds(21));
-                  return plain("slow");
-                })
-            .thenReturn(plain("v2"));
-    CredentialsRefresher refresher = new CredentialsRefresher(supplier, interval, clock);
-
-    Assertions.assertEquals("slow", refresher.get().getAccessKeyId());
-    Assertions.assertEquals("slow", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(1, supplier.calls());
-
-    clock.advance(Duration.ofSeconds(9));
-    Assertions.assertEquals("slow", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(1, supplier.calls());
-
-    clock.advance(Duration.ofSeconds(1));
-    Assertions.assertEquals("v2", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(2, supplier.calls());
-  }
-
-  @Test
-  void slowSupplierResultWithoutAnExpirationIsServableForTwoIntervalsFromTheEndOfTheCall() {
-    Duration interval = Duration.ofSeconds(10);
-    ScriptedSupplier supplier =
-        new ScriptedSupplier()
-            .then(
-                () -> {
-                  clock.advance(Duration.ofSeconds(21));
-                  return plain("slow");
+                  return fresh("slow");
                 })
             .thenFail(new IllegalStateException("down"));
-    CredentialsRefresher refresher = new CredentialsRefresher(supplier, interval, clock);
+    CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
-    clock.advance(interval);
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("slow", refresher.get().getAccessKeyId());
     Assertions.assertEquals(2, supplier.calls());
 
-    clock.advance(Duration.ofSeconds(9));
+    clock.advance(LIFETIME.minus(REFRESH_DELAY).minusNanos(1));
     Assertions.assertEquals("slow", refresher.get().getAccessKeyId());
 
-    clock.advance(Duration.ofSeconds(1));
+    clock.advance(Duration.ofNanos(1));
     Assertions.assertThrows(UnknownException.class, refresher::get);
   }
 
@@ -1085,7 +1082,7 @@ class CredentialsRefresherTest {
                   clock.advance(Duration.ofSeconds(20));
                   return new StsCredentials("slow", "secret", "token", expiration);
                 })
-            .thenReturn(plain("v2"));
+            .thenReturn(fresh("v2"));
     CredentialsRefresher refresher = refresherFor(supplier);
     refresher.get();
 
@@ -1109,7 +1106,7 @@ class CredentialsRefresherTest {
                   CredentialsRefresherTest.<RuntimeException>sneakyThrow(failure);
                   return null;
                 })
-            .thenReturn(plain("v1"))
+            .thenReturn(fresh("v1"))
             .then(
                 () -> {
                   CredentialsRefresherTest.<RuntimeException>sneakyThrow(failure);
@@ -1121,9 +1118,9 @@ class CredentialsRefresherTest {
         Assertions.assertThrows(UnknownException.class, refresher::get);
 
     Assertions.assertSame(failure, thrown.getCause());
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
+    clock.advance(CredentialsRefresher.RETRY_SPACING);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
     Assertions.assertEquals(3, supplier.calls());
   }
@@ -1137,7 +1134,7 @@ class CredentialsRefresherTest {
                 () -> {
                   throw failure;
                 })
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher = refresherFor(supplier);
 
     Error thrown = Assertions.assertThrows(Error.class, refresher::get);
@@ -1151,51 +1148,15 @@ class CredentialsRefresherTest {
   }
 
   @Test
-  void rejectsMissingSupplierAndNonPositiveInterval() {
-    Supplier<StsCredentials> supplier = () -> plain("v1");
-
+  void rejectsAMissingSupplier() {
     Assertions.assertThrows(
-        InvalidArgumentException.class, () -> new CredentialsRefresher(null, INTERVAL));
-    Assertions.assertThrows(
-        InvalidArgumentException.class, () -> new CredentialsRefresher(supplier, null));
-    Assertions.assertThrows(
-        InvalidArgumentException.class, () -> new CredentialsRefresher(supplier, Duration.ZERO));
-    Assertions.assertThrows(
-        InvalidArgumentException.class,
-        () -> new CredentialsRefresher(supplier, Duration.ofSeconds(-1)));
-  }
-
-  @Test
-  void rejectsAnIntervalWhoseArithmeticOverflows() {
-    Supplier<StsCredentials> supplier = () -> plain("v1");
-
-    Assertions.assertThrows(
-        InvalidArgumentException.class,
-        () -> new CredentialsRefresher(supplier, Duration.ofSeconds(Long.MAX_VALUE), clock));
-    InvalidArgumentException pastTheLastInstant =
-        Assertions.assertThrows(
-            InvalidArgumentException.class,
-            () ->
-                new CredentialsRefresher(
-                    supplier, Duration.ofSeconds(Instant.MAX.getEpochSecond()), clock));
-    Assertions.assertTrue(
-        pastTheLastInstant.getMessage().contains("refreshInterval"),
-        "unexpected message: " + pastTheLastInstant.getMessage());
-  }
-
-  @Test
-  void acceptsALongButRepresentableInterval() {
-    ScriptedSupplier supplier = new ScriptedSupplier().thenReturn(plain("v1"));
-    CredentialsRefresher refresher =
-        new CredentialsRefresher(supplier, Duration.ofDays(365), clock);
-
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+        InvalidArgumentException.class, () -> new CredentialsRefresher(null, null));
   }
 
   private static final Duration SHORT_TIMEOUT = Duration.ofMillis(200);
 
   private CredentialsRefresher refresherWithTimeout(Supplier<StsCredentials> supplier) {
-    return new CredentialsRefresher(supplier, INTERVAL, SHORT_TIMEOUT, clock);
+    return new CredentialsRefresher(supplier, SHORT_TIMEOUT, clock);
   }
 
   private static Supplier<StsCredentials> holding(
@@ -1212,7 +1173,7 @@ class CredentialsRefresherTest {
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
-        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+        new ScriptedSupplier().then(holding(entered, release, fresh("v1")));
     CredentialsRefresher refresher = refresherWithTimeout(supplier);
     Future<StsCredentials> winner = executor.submit(refresher::get);
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
@@ -1234,7 +1195,7 @@ class CredentialsRefresherTest {
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
-        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+        new ScriptedSupplier().then(holding(entered, release, fresh("v1")));
     CredentialsRefresher refresher = refresherWithTimeout(supplier);
     Future<StsCredentials> winner = executor.submit(refresher::get);
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
@@ -1252,9 +1213,9 @@ class CredentialsRefresherTest {
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
-        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+        new ScriptedSupplier().then(holding(entered, release, fresh("v1")));
     CredentialsRefresher refresher =
-        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+        new CredentialsRefresher(supplier, Duration.ofSeconds(WAIT_SECONDS), clock);
 
     List<Future<StsCredentials>> results = new ArrayList<>();
     for (int i = 0; i < 6; i++) {
@@ -1275,11 +1236,11 @@ class CredentialsRefresherTest {
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
-            .then(holding(entered, release, plain("v2")));
+            .thenReturn(fresh("v1"))
+            .then(holding(entered, release, fresh("v2")));
     CredentialsRefresher refresher = refresherWithTimeout(supplier);
     refresher.get();
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     executor.submit(refresher::get);
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
 
@@ -1297,14 +1258,14 @@ class CredentialsRefresherTest {
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
         new ScriptedSupplier()
-            .thenReturn(plain("v1"))
-            .then(holding(entered, release, plain("v2")));
+            .thenReturn(fresh("v1"))
+            .then(holding(entered, release, fresh("v2")));
     CredentialsRefresher refresher = refresherWithTimeout(supplier);
     refresher.get();
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
     executor.submit(refresher::get);
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
-    clock.advance(INTERVAL);
+    clock.advance(REFRESH_DELAY);
 
     Assertions.assertThrows(DeadlineExceededException.class, refresher::get);
     Assertions.assertEquals(2, supplier.calls());
@@ -1315,9 +1276,9 @@ class CredentialsRefresherTest {
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
-        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+        new ScriptedSupplier().then(holding(entered, release, fresh("v1")));
     CredentialsRefresher refresher =
-        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+        new CredentialsRefresher(supplier, Duration.ofSeconds(WAIT_SECONDS), clock);
     executor.submit(refresher::get);
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
 
@@ -1353,9 +1314,9 @@ class CredentialsRefresherTest {
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     ScriptedSupplier supplier =
-        new ScriptedSupplier().then(holding(entered, release, plain("v1")));
+        new ScriptedSupplier().then(holding(entered, release, fresh("v1")));
     CredentialsRefresher refresher =
-        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+        new CredentialsRefresher(supplier, Duration.ofSeconds(WAIT_SECONDS), clock);
     executor.submit(refresher::get);
     Assertions.assertTrue(entered.await(WAIT_SECONDS, TimeUnit.SECONDS));
 
@@ -1383,9 +1344,9 @@ class CredentialsRefresherTest {
                   await(release);
                   throw new IllegalStateException("issuer unavailable");
                 })
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher =
-        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+        new CredentialsRefresher(supplier, Duration.ofSeconds(WAIT_SECONDS), clock);
 
     List<Future<StsCredentials>> results = new ArrayList<>();
     for (int i = 0; i < 4; i++) {
@@ -1420,9 +1381,9 @@ class CredentialsRefresherTest {
                   await(release);
                   throw failure;
                 })
-            .thenReturn(plain("v1"));
+            .thenReturn(fresh("v1"));
     CredentialsRefresher refresher =
-        new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(WAIT_SECONDS), clock);
+        new CredentialsRefresher(supplier, Duration.ofSeconds(WAIT_SECONDS), clock);
 
     List<Future<StsCredentials>> results = new ArrayList<>();
     for (int i = 0; i < 4; i++) {
@@ -1442,21 +1403,20 @@ class CredentialsRefresherTest {
 
   @Test
   void refreshWaitTimeoutDefaultsWhenNullAndRejectsInvalidValues() {
-    ScriptedSupplier supplier = new ScriptedSupplier().thenReturn(plain("v1"));
+    ScriptedSupplier supplier = new ScriptedSupplier().thenReturn(fresh("v1"));
 
     Assertions.assertEquals(
-        "v1", new CredentialsRefresher(supplier, INTERVAL, null, clock).get().getAccessKeyId());
+        "v1", new CredentialsRefresher(supplier, null, clock).get().getAccessKeyId());
     Assertions.assertThrows(
         InvalidArgumentException.class,
-        () -> new CredentialsRefresher(supplier, INTERVAL, Duration.ZERO, clock));
+        () -> new CredentialsRefresher(supplier, Duration.ZERO, clock));
     Assertions.assertThrows(
         InvalidArgumentException.class,
-        () -> new CredentialsRefresher(supplier, INTERVAL, Duration.ofSeconds(-1), clock));
+        () -> new CredentialsRefresher(supplier, Duration.ofSeconds(-1), clock));
     Assertions.assertThrows(
         InvalidArgumentException.class,
         () ->
-            new CredentialsRefresher(
-                supplier, INTERVAL, Duration.ofSeconds(Long.MAX_VALUE), clock));
+            new CredentialsRefresher(supplier, Duration.ofSeconds(Long.MAX_VALUE), clock));
   }
 
   @SuppressWarnings("unchecked")

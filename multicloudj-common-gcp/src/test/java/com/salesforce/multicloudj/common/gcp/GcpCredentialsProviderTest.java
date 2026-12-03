@@ -14,6 +14,7 @@ import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
@@ -220,9 +221,12 @@ public class GcpCredentialsProviderTest {
             .withSessionCredentialsSupplier(
                 () -> {
                   supplierCalls.incrementAndGet();
-                  return new StsCredentials("access-key-id", "access-key-secret", "bearer-token");
+                  return new StsCredentials(
+                      "access-key-id",
+                      "access-key-secret",
+                      "bearer-token",
+                      Instant.now().plus(Duration.ofHours(1)));
                 })
-            .withRefreshInterval(Duration.ofHours(1))
             .build();
 
     Credentials credentials = GcpCredentialsProvider.getCredentials(overrider);
@@ -243,9 +247,12 @@ public class GcpCredentialsProviderTest {
             .withSessionCredentialsSupplier(
                 () -> {
                   supplierCalls.incrementAndGet();
-                  return new StsCredentials("access-key-id", "access-key-secret", "bearer-token");
+                  return new StsCredentials(
+                      "access-key-id",
+                      "access-key-secret",
+                      "bearer-token",
+                      Instant.now().plus(Duration.ofHours(1)));
                 })
-            .withRefreshInterval(Duration.ofHours(1))
             .build();
 
     Credentials first = GcpCredentialsProvider.getCredentials(overrider);

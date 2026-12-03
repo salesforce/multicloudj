@@ -33,6 +33,7 @@ import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.http.impl.client.CloseableHttpClient;
@@ -412,9 +413,12 @@ class GcpRegistryTest {
             .withSessionCredentialsSupplier(
                 () -> {
                   supplierCalls.incrementAndGet();
-                  return new StsCredentials("access-key-id", "access-key-secret", "supplied-token");
+                  return new StsCredentials(
+                      "access-key-id",
+                      "access-key-secret",
+                      "supplied-token",
+                      Instant.now().plus(Duration.ofHours(1)));
                 })
-            .withRefreshInterval(Duration.ofHours(1))
             .build();
     BearerTokenExchange mockTokenExchange = mock(BearerTokenExchange.class);
     when(mockTokenExchange.getBearerToken(any(), eq("supplied-token"), anyString(), anyString()))

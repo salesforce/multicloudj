@@ -418,7 +418,11 @@ class AwsStsUtilitiesTest {
         refreshableStsUtil(
             () -> {
               supplierCalls.incrementAndGet();
-              return new StsCredentials("AKIDSUPPLIED", "suppliedSecret", "suppliedToken");
+              return new StsCredentials(
+                  "AKIDSUPPLIED",
+                  "suppliedSecret",
+                  "suppliedToken",
+                  Instant.now().plus(Duration.ofHours(1)));
             });
 
     SignedAuthRequest first = utilities.newCloudNativeAuthSignedRequest(sampleRequest());
@@ -433,11 +437,12 @@ class AwsStsUtilitiesTest {
 
   @Test
   void refreshableSessionOverriderRejectsBlankAccessKeyIdOrSecret() {
+    Instant expiration = Instant.now().plus(Duration.ofHours(1));
     StsCredentials[] unusable = {
-      new StsCredentials("", "secret-value", "token-value"),
-      new StsCredentials(null, "secret-value", "token-value"),
-      new StsCredentials("key-id-value", "", "token-value"),
-      new StsCredentials("key-id-value", null, "token-value")
+      new StsCredentials("", "secret-value", "token-value", expiration),
+      new StsCredentials(null, "secret-value", "token-value", expiration),
+      new StsCredentials("key-id-value", "", "token-value", expiration),
+      new StsCredentials("key-id-value", null, "token-value", expiration)
     };
     for (StsCredentials credentials : unusable) {
       StsUtilities utilities = refreshableStsUtil(() -> credentials);
@@ -475,7 +480,6 @@ class AwsStsUtilitiesTest {
         .withCredentialsOverrider(
             new CredentialsOverrider.Builder(CredentialsType.SESSION)
                 .withSessionCredentialsSupplier(supplier)
-                .withRefreshInterval(Duration.ofHours(1))
                 .build())
         .build();
   }

@@ -27,13 +27,14 @@ import software.amazon.awssdk.services.s3.S3Client;
 
 public class RefreshableSessionCredentialsProviderTest {
 
-  private static final Duration INTERVAL = Duration.ofHours(1);
+  private static StsCredentials credentials(String id, String secret, String token) {
+    return new StsCredentials(id, secret, token, Instant.now().plus(Duration.ofHours(1)));
+  }
 
   private static AwsCredentialsProvider providerFor(Supplier<StsCredentials> supplier) {
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(supplier)
-            .withRefreshInterval(INTERVAL)
             .build();
     return CredentialsProvider.getCredentialsProvider(overrider, Region.US_WEST_2);
   }
@@ -41,21 +42,21 @@ public class RefreshableSessionCredentialsProviderTest {
   @Test
   public void testTokenProducesSessionCredentials() {
     AwsCredentials credentials =
-        providerFor(() -> new StsCredentials("key", "secret", "token")).resolveCredentials();
+        providerFor(() -> credentials("key", "secret", "token")).resolveCredentials();
 
     AwsSessionCredentials session =
         Assertions.assertInstanceOf(AwsSessionCredentials.class, credentials);
     Assertions.assertEquals("key", session.accessKeyId());
     Assertions.assertEquals("secret", session.secretAccessKey());
     Assertions.assertEquals("token", session.sessionToken());
-    Assertions.assertTrue(session.expirationTime().isEmpty());
+    Assertions.assertTrue(session.expirationTime().isPresent());
   }
 
   @Test
   public void testMissingTokenIsAFailedFetchAndNotBasicCredentials() {
     for (String token : new String[] {null, "", "  "}) {
       AwsCredentialsProvider provider =
-          providerFor(() -> new StsCredentials("key", "secret", token));
+          providerFor(() -> credentials("key", "secret", token));
 
       UnAuthorizedException thrown =
           Assertions.assertThrows(UnAuthorizedException.class, provider::resolveCredentials);
@@ -67,12 +68,12 @@ public class RefreshableSessionCredentialsProviderTest {
   @Test
   public void testBlankOrNullAccessKeyIdOrSecretIsRejectedWithoutEchoingValues() {
     StsCredentials[] unusable = {
-      new StsCredentials(null, "secret-value", "token-value"),
-      new StsCredentials("", "secret-value", "token-value"),
-      new StsCredentials("  ", "secret-value", "token-value"),
-      new StsCredentials("key-id-value", null, "token-value"),
-      new StsCredentials("key-id-value", "", "token-value"),
-      new StsCredentials("key-id-value", "  ", "token-value")
+      credentials(null, "secret-value", "token-value"),
+      credentials("", "secret-value", "token-value"),
+      credentials("  ", "secret-value", "token-value"),
+      credentials("key-id-value", null, "token-value"),
+      credentials("key-id-value", "", "token-value"),
+      credentials("key-id-value", "  ", "token-value")
     };
     for (int i = 0; i < unusable.length; i++) {
       StsCredentials credentials = unusable[i];
@@ -114,16 +115,6 @@ public class RefreshableSessionCredentialsProviderTest {
   }
 
   @Test
-  public void testUnknownExpiryLeavesSessionCredentialsWithoutExpiry() {
-    AwsCredentials credentials =
-        providerFor(() -> new StsCredentials("key", "secret", "token", null)).resolveCredentials();
-
-    AwsSessionCredentials session =
-        Assertions.assertInstanceOf(AwsSessionCredentials.class, credentials);
-    Assertions.assertTrue(session.expirationTime().isEmpty());
-  }
-
-  @Test
   public void testExpiryIsCarriedOntoSessionCredentials() {
     Instant expiration = Instant.now().plus(Duration.ofHours(2));
 
@@ -140,7 +131,7 @@ public class RefreshableSessionCredentialsProviderTest {
   public void testCachingIsLeftToTheRefresher() {
     AtomicInteger calls = new AtomicInteger();
     AwsCredentialsProvider provider =
-        providerFor(() -> new StsCredentials("key" + calls.incrementAndGet(), "secret", "token"));
+        providerFor(() -> credentials("key" + calls.incrementAndGet(), "secret", "token"));
 
     AwsCredentials first = provider.resolveCredentials();
     AwsCredentials second = provider.resolveCredentials();
@@ -159,7 +150,7 @@ public class RefreshableSessionCredentialsProviderTest {
               if (calls.incrementAndGet() == 1) {
                 throw new IllegalStateException("issuer unavailable");
               }
-              return new StsCredentials("key", "secret", "token");
+              return credentials("key", "secret", "token");
             });
 
     UnknownException thrown =
@@ -197,7 +188,7 @@ public class RefreshableSessionCredentialsProviderTest {
         providerFor(
             () -> {
               supplierCalls.incrementAndGet();
-              return new StsCredentials("AKIDSUPPLIED", "secret", "supplied-token");
+              return credentials("AKIDSUPPLIED", "secret", "supplied-token");
             });
     AwsCredentialsProvider counting =
         () -> {

@@ -4,6 +4,7 @@ import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -147,9 +148,9 @@ public class CredentialsProviderTest {
             .withSessionCredentialsSupplier(
                 () -> {
                   supplierCalls.incrementAndGet();
-                  return new StsCredentials("key", "secret", "token");
+                  return new StsCredentials(
+                      "key", "secret", "token", Instant.now().plus(Duration.ofHours(1)));
                 })
-            .withRefreshInterval(Duration.ofHours(1))
             .build();
 
     AwsCredentialsProvider awsCredsProvider =
@@ -169,9 +170,9 @@ public class CredentialsProviderTest {
             .withSessionCredentialsSupplier(
                 () -> {
                   supplierCalls.incrementAndGet();
-                  return new StsCredentials("key", "secret", "token");
+                  return new StsCredentials(
+                      "key", "secret", "token", Instant.now().plus(Duration.ofHours(1)));
                 })
-            .withRefreshInterval(Duration.ofHours(1))
             .build();
 
     AwsCredentialsProvider first =

@@ -37,10 +37,8 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>{@code refreshable.credentials.file} (required): path to a properties file holding the
  *       credentials: {@code sessionToken}, plus {@code accessKeyId} and {@code
- *       secretAccessKey} for providers that sign with them, and an optional {@code expiration} as an ISO-8601 instant such as {@code
- *       2030-01-01T00:00:00Z}.
- *   <li>{@code refreshable.refresh.interval.seconds} (optional, default 30): how often the SDK
- *       calls the supplier.
+ *       secretAccessKey} for providers that sign with them, and {@code expiration} (required) as
+ *       an ISO-8601 instant such as {@code 2030-01-01T00:00:00Z}.
  * </ul>
  *
  * <p>Run it, then rewrite the credentials file while it runs: the next refresh picks up the new
@@ -51,7 +49,6 @@ public class RefreshableSession {
 
   private static final int LISTINGS = 12;
   private static final Duration PAUSE_BETWEEN_LISTINGS = Duration.ofSeconds(10);
-  private static final long DEFAULT_REFRESH_INTERVAL_SECONDS = 30;
 
   public static void main(String[] args) throws InterruptedException {
     // Never hardcode provider ids or environment-specific values; resolve them from configuration
@@ -60,20 +57,16 @@ public class RefreshableSession {
     String bucket = AppConfig.get("blob.bucket");
     String region = AppConfig.getOptional("region");
     Path credentialsFile = Path.of(AppConfig.get("refreshable.credentials.file"));
-    Duration refreshInterval = Duration.ofSeconds(refreshIntervalSeconds());
 
     // The SDK may call the supplier from any thread, and a call may block while it does I/O, so
     // keep it quick and make it safe to call repeatedly.
     Supplier<StsCredentials> credentialsSupplier = () -> fetchCredentials(credentialsFile);
 
-    // The refresh interval is required and has no default. Choose one well below the lifetime of
-    // the credentials the source issues so a fresh set is always in hand before the old one
-    // expires. When the supplier returns credentials that carry an expiration, the SDK refreshes
-    // after the smaller of this interval and 80% of the lifetime that remains.
+    // The SDK refreshes the credentials after 80% of their remaining lifetime has elapsed, as
+    // reported by the expiration the supplier returns.
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(credentialsSupplier)
-            .withRefreshInterval(refreshInterval)
             .build();
 
     BucketClient.BlobBuilder builder =
@@ -98,9 +91,8 @@ public class RefreshableSession {
           "listing {} succeeded, {} object(s) on the first page", attempt, page.getBlobs().size());
     } catch (SubstrateSdkException e) {
       // While the external source is unavailable the SDK keeps serving the last credentials it
-      // obtained until a cutoff: twice the refresh interval for credentials without an
-      // expiration, or the expiration itself when there is one. After the cutoff calls fail, and
-      // after a failed attempt the SDK waits a short back-off before calling the supplier again.
+      // obtained until their expiration. After that calls fail, and after a failed attempt
+      // the SDK waits a short back-off before calling the supplier again.
       // The supplier chooses how its failure is reported: a SubstrateSdkException it throws reaches
       // the caller as is, and any other exception arrives as an UnknownException. Provider SDKs
       // may wrap it, so the type seen here can differ from what the supplier threw.
@@ -134,16 +126,11 @@ public class RefreshableSession {
     String secretAccessKey = properties.getProperty("secretAccessKey", "").trim();
     String sessionToken = required(properties, "sessionToken");
 
-    String expiration = properties.getProperty("expiration");
-    if (expiration == null || expiration.isBlank()) {
-      // The source does not say when the credentials stop being valid, so the refresh interval
-      // alone decides when the SDK asks again.
-      return new StsCredentials(accessKeyId, secretAccessKey, sessionToken);
-    }
-    // The source reports the expiration, so the SDK can refresh before it arrives and never serves
-    // the credentials after it.
-    return new StsCredentials(
-        accessKeyId, secretAccessKey, sessionToken, Instant.parse(expiration.trim()));
+    // The expiration is mandatory: the SDK refreshes before it arrives and never serves the
+    // credentials at or after it. A source whose credentials do not expire reports the instant at
+    // which it wants to be asked again.
+    Instant expiration = Instant.parse(required(properties, "expiration"));
+    return new StsCredentials(accessKeyId, secretAccessKey, sessionToken, expiration);
   }
 
   private static String required(Properties properties, String name) {
@@ -152,10 +139,5 @@ public class RefreshableSession {
       throw new IllegalStateException("The credentials file is missing '" + name + "'");
     }
     return value.trim();
-  }
-
-  private static long refreshIntervalSeconds() {
-    String configured = AppConfig.getOptional("refreshable.refresh.interval.seconds");
-    return configured == null ? DEFAULT_REFRESH_INTERVAL_SECONDS : Long.parseLong(configured);
   }
 }

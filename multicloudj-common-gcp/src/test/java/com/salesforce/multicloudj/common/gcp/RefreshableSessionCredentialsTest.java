@@ -34,7 +34,6 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
@@ -76,13 +75,15 @@ class RefreshableSessionCredentialsTest {
       Supplier<StsCredentials> supplier) {
     return new CredentialsOverrider.Builder(CredentialsType.SESSION)
         .withSessionCredentialsSupplier(supplier)
-        .withRefreshInterval(Duration.ofHours(1))
         .build()
         .getSessionCredentialsSupplier();
   }
 
+  private static final Instant EXPIRATION =
+      Instant.ofEpochMilli(System.currentTimeMillis() + 7_200_000L);
+
   private static StsCredentials plain(String token) {
-    return new StsCredentials("access-key-id", "access-key-secret", token);
+    return new StsCredentials("access-key-id", "access-key-secret", token, EXPIRATION);
   }
 
   private static RefreshableSessionCredentials credentialsFor(Supplier<StsCredentials> supplier) {
@@ -104,7 +105,7 @@ class RefreshableSessionCredentialsTest {
   @Test
   void emptyKeyAndSecretWithAValidTokenAreServedThroughTheRealRefresher() throws Exception {
     RefreshableSessionCredentials credentials =
-        credentialsFor(new ControlledSupplier(new StsCredentials("", "", "token-1")));
+        credentialsFor(new ControlledSupplier(new StsCredentials("", "", "token-1", EXPIRATION)));
 
     Map<String, List<String>> metadata = credentials.getRequestMetadata(URI_UNDER_TEST);
 
@@ -253,15 +254,14 @@ class RefreshableSessionCredentialsTest {
 
     AccessToken token = credentials.getAccessToken();
     assertEquals("token-1", token.getTokenValue());
-    assertNull(
-        token.getExpirationTime(), "an unknown expiry is not invented for credentials without one");
+    assertEquals(Date.from(EXPIRATION), token.getExpirationTime());
     assertEquals(1, supplier.calls.get(), "the refresher serves repeat refreshes from its cache");
   }
 
   @Test
   void refreshedTokenWithoutASuppliedExpirationHasNone() throws Exception {
     RefreshableSessionCredentials credentials =
-        credentialsFor(
+        new RefreshableSessionCredentials(
             new ControlledSupplier(new StsCredentials("key", "secret", "token-1", null)));
 
     credentials.refreshIfExpired();
@@ -271,15 +271,13 @@ class RefreshableSessionCredentialsTest {
 
   @Test
   void refreshedTokenCarriesTheSuppliedExpiration() throws Exception {
-    Instant expiration = Instant.ofEpochMilli(System.currentTimeMillis() + 7_200_000L);
     RefreshableSessionCredentials credentials =
         credentialsFor(
-            new ControlledSupplier(
-                new StsCredentials("key", "secret", "token-1", expiration)));
+            new ControlledSupplier(new StsCredentials("key", "secret", "token-1", EXPIRATION)));
 
     credentials.refreshIfExpired();
 
-    assertEquals(Date.from(expiration), credentials.getAccessToken().getExpirationTime());
+    assertEquals(Date.from(EXPIRATION), credentials.getAccessToken().getExpirationTime());
     assertEquals(
         List.of("Bearer token-1"),
         credentials.getRequestMetadata(URI_UNDER_TEST).get("Authorization"));

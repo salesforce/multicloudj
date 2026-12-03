@@ -39,7 +39,6 @@ import java.net.URI;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPublicKey;
-import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -154,7 +153,6 @@ class GcpStsUtilitiesTest {
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ofHours(1))
             .build();
     GcpStsUtilities.Builder builder = new GcpStsUtilities.Builder();
     builder.withCredentialsOverrider(overrider);

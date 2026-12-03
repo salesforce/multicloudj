@@ -6,7 +6,6 @@ import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
@@ -22,21 +21,15 @@ import java.util.function.Supplier;
  * after which they should be refreshed, and the time at which they must no longer be served. The
  * snapshot is replaced as a whole, so readers never observe a partly updated state.
  *
- * <p>Timing is derived from what the supplier returns and is measured from the moment it returns:
+ * <p>Timing is driven by the expiration the supplier reports ({@link
+ * StsCredentials#getExpiration()}), which is mandatory. Credentials are refreshed after 80% of
+ * their remaining lifetime has elapsed, measured from the moment the supplier returns, and are
+ * never served at or after the expiration. A supplier whose credentials do not expire should
+ * report the instant at which it wants to be asked again, which then also acts as the hard cutoff.
  *
- * <ul>
- *   <li>Credentials that carry an expiration ({@link StsCredentials#getExpiration()}): refresh
- *       after the smaller of the refresh interval and 80% of the remaining lifetime; the
- *       credentials are never served at or after their expiration.
- *   <li>Credentials without an expiration: refresh after the refresh interval; the credentials are
- *       never served at or after twice the refresh interval. An unknown expiration does not mean
- *       the credentials never expire.
- * </ul>
- *
- * <p>A successful refresh is never followed by another sooner than the smaller of the refresh
- * interval and one second, so credentials with a very short remaining lifetime do not make every
- * caller call the supplier while they are still servable. This does not extend how long the
- * credentials are served.
+ * <p>A successful refresh is never followed by another sooner than one second, so credentials with
+ * a very short remaining lifetime do not make every caller call the supplier while they are still
+ * servable. This does not extend how long the credentials are served.
  *
  * <p>The credentials returned by {@link #get()} are a copy, made from a single read of the values
  * of the supplier's result, so later changes to the supplier's object are not served.
@@ -47,26 +40,26 @@ import java.util.function.Supplier;
  * fetch, but for no longer than the refresh wait timeout.
  *
  * <p>Failure handling: if a refresh fails while the previous credentials are still servable, those
- * credentials keep being served and the supplier is not called again until the smaller of the
- * refresh interval and ten seconds has passed. When there are no servable credentials, either
- * because the first fetch has not succeeded or because the previous credentials are past their
- * cutoff, a failed fetch is thrown and remembered for that same period. Calls made during that
- * period throw the remembered exception again, the same instance, without calling the supplier, so
- * a failing supplier is not called once per caller. A transient failure of the first fetch is
- * therefore visible for up to that period. The first call after the period calls the supplier
- * again, and a success clears the remembered failure.
+ * credentials keep being served and the supplier is not called again until ten seconds have passed,
+ * or until the credentials reach their expiration if that comes first. When there are no servable
+ * credentials, either because the first fetch has not succeeded or because the previous
+ * credentials are past their expiration, a failed fetch is thrown and remembered for ten seconds.
+ * Calls made during that period throw the remembered exception again, the same instance, without
+ * calling the supplier, so a failing supplier is not called once per caller. A transient failure of
+ * the first fetch is therefore visible for up to that period. The first call after the period calls
+ * the supplier again, and a success clears the remembered failure.
  *
  * <p>The supplier classifies its own failures. A {@link SubstrateSdkException} it throws, of any
  * type, is thrown unchanged, so its type and retryable flag reach the caller. Any other {@link
  * Exception} is wrapped in a retryable {@link UnknownException} caused by the original, including
  * one thrown while the result's credential values are read. A supplier result that is {@code
- * null}, already expired, or lacks a non-blank security token is a failed fetch that is thrown as
- * a non-retryable {@link UnAuthorizedException} and is never cached.
+ * null}, lacks a non-blank security token, lacks an expiration, or is already expired is a failed
+ * fetch that is thrown as a non-retryable {@link UnAuthorizedException} and is never cached.
  *
  * <p>Supplier contract: the supplier may be called from any thread, may perform blocking I/O, and
  * should be safe to call repeatedly. At most one call is in flight at a time. It must return a
- * non-blank security token. The access key id and secret are passed through unchanged, and each
- * provider validates the values it uses.
+ * non-blank security token and an expiration in the future. The access key id and secret are passed
+ * through unchanged, and each provider validates the values it uses.
  *
  * <p>The supplier is never interrupted or abandoned: the caller that runs it waits for as long
  * as it runs, so suppliers should enforce their own I/O timeouts. Callers that find no servable
@@ -81,22 +74,22 @@ import java.util.function.Supplier;
  * failure. The lock is released either way.
  *
  * <p>Times are read from the system UTC clock, which is not monotonic. A backwards clock jump
- * extends how long credentials without an expiration are served.
+ * extends how long credentials are served.
  */
 final class CredentialsRefresher implements Supplier<StsCredentials> {
 
-  /** Upper bound on how long to wait before retrying a failed refresh. */
-  static final Duration MAX_RETRY_SPACING = Duration.ofSeconds(10);
+  /** How long to wait before retrying a failed refresh. */
+  static final Duration RETRY_SPACING = Duration.ofSeconds(10);
 
   /** How long a caller without servable credentials waits for a refresh already in progress. */
   static final Duration DEFAULT_REFRESH_WAIT_TIMEOUT = Duration.ofSeconds(30);
 
-  private static final Duration MIN_REFRESH_SPACING = Duration.ofSeconds(1);
-  private static final int REFRESH_LIFETIME_PERCENT = 80;
-  private static final int CUTOFF_INTERVAL_MULTIPLE = 2;
+  static final Duration MIN_REFRESH_SPACING = Duration.ofSeconds(1);
+
+  /** Share of the remaining lifetime, in percent, after which credentials are refreshed. */
+  static final int REFRESH_LIFETIME_PERCENT = 80;
 
   private final Supplier<StsCredentials> supplier;
-  private final Duration refreshInterval;
   private final Duration refreshWaitTimeout;
   private final long refreshWaitNanos;
   private final Clock clock;
@@ -104,36 +97,14 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   private volatile Snapshot snapshot;
   private volatile Failure lastFailure;
 
-  CredentialsRefresher(Supplier<StsCredentials> supplier, Duration refreshInterval) {
-    this(supplier, refreshInterval, Clock.systemUTC());
-  }
-
-  CredentialsRefresher(Supplier<StsCredentials> supplier, Duration refreshInterval, Clock clock) {
-    this(supplier, refreshInterval, null, clock);
+  CredentialsRefresher(Supplier<StsCredentials> supplier, Duration refreshWaitTimeout) {
+    this(supplier, refreshWaitTimeout, Clock.systemUTC());
   }
 
   CredentialsRefresher(
-      Supplier<StsCredentials> supplier, Duration refreshInterval, Duration refreshWaitTimeout) {
-    this(supplier, refreshInterval, refreshWaitTimeout, Clock.systemUTC());
-  }
-
-  CredentialsRefresher(
-      Supplier<StsCredentials> supplier,
-      Duration refreshInterval,
-      Duration refreshWaitTimeout,
-      Clock clock) {
+      Supplier<StsCredentials> supplier, Duration refreshWaitTimeout, Clock clock) {
     if (supplier == null) {
       throw new InvalidArgumentException("supplier must not be null");
-    }
-    if (refreshInterval == null || refreshInterval.isZero() || refreshInterval.isNegative()) {
-      throw new InvalidArgumentException("refreshInterval must be provided and positive");
-    }
-    try {
-      // The cutoff for credentials without an expiration is derived from the interval, so an
-      // interval that cannot be represented must fail here and not on a later credentials request.
-      clock.instant().plus(refreshInterval.multipliedBy(CUTOFF_INTERVAL_MULTIPLE));
-    } catch (ArithmeticException | DateTimeException e) {
-      throw new InvalidArgumentException("refreshInterval is too large: " + refreshInterval, e);
     }
     Duration waitTimeout =
         refreshWaitTimeout == null ? DEFAULT_REFRESH_WAIT_TIMEOUT : refreshWaitTimeout;
@@ -146,7 +117,6 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
       throw new InvalidArgumentException("refreshWaitTimeout is too large: " + waitTimeout, e);
     }
     this.supplier = supplier;
-    this.refreshInterval = refreshInterval;
     this.refreshWaitTimeout = waitTimeout;
     this.clock = clock;
   }
@@ -229,10 +199,10 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
       // servable is decided again with the clock as it is now.
       Instant failedAt = clock.instant();
       if (!previousServable || !failedAt.isBefore(current.servableUntil)) {
-        lastFailure = new Failure(e, failedAt.plus(retrySpacing()));
+        lastFailure = new Failure(e, failedAt.plus(RETRY_SPACING));
         throw e;
       }
-      snapshot = current.retryAt(failedAt.plus(retrySpacing()));
+      snapshot = current.retryAt(failedAt.plus(RETRY_SPACING));
       return current.credentials;
     }
   }
@@ -272,47 +242,30 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
           "The refreshable session credentials supplier returned credentials without a security"
               + " token");
     }
+    if (expiration == null) {
+      throw new UnAuthorizedException(
+          "The refreshable session credentials supplier returned credentials without an"
+              + " expiration");
+    }
     StsCredentials credentials =
         new StsCredentials(accessKeyId, accessKeySecret, securityToken, expiration);
     // All timing is measured from the end of the supplier call: a slow supplier must not publish
     // credentials that are already past their own refresh time or cutoff.
     Instant after = clock.instant();
-    if (expiration != null) {
-      if (!expiration.isAfter(after)) {
-        throw new UnAuthorizedException(
-            "The refreshable session credentials supplier returned credentials that expired at "
-                + expiration);
-      }
-      Duration lifetime = Duration.between(after, expiration);
-      Duration untilRefresh =
-          lifetime.multipliedBy(REFRESH_LIFETIME_PERCENT).dividedBy(100);
-      if (refreshInterval.compareTo(untilRefresh) < 0) {
-        untilRefresh = refreshInterval;
-      }
-      Instant refreshAt = after.plus(withMinimumSpacing(untilRefresh));
-      // The spacing must not make a snapshot look fresh at or after its own cutoff.
-      return new Snapshot(
-          credentials, refreshAt.isAfter(expiration) ? expiration : refreshAt, expiration);
+    if (!expiration.isAfter(after)) {
+      throw new UnAuthorizedException(
+          "The refreshable session credentials supplier returned credentials that expired at "
+              + expiration);
     }
+    Duration untilRefresh =
+        Duration.between(after, expiration).multipliedBy(REFRESH_LIFETIME_PERCENT).dividedBy(100);
+    if (untilRefresh.compareTo(MIN_REFRESH_SPACING) < 0) {
+      untilRefresh = MIN_REFRESH_SPACING;
+    }
+    Instant refreshAt = after.plus(untilRefresh);
+    // The spacing must not make a snapshot look fresh at or after its own cutoff.
     return new Snapshot(
-        credentials,
-        after.plus(withMinimumSpacing(refreshInterval)),
-        after.plus(refreshInterval.multipliedBy(CUTOFF_INTERVAL_MULTIPLE)));
-  }
-
-  /**
-   * Raises a refresh delay to at least the minimum spacing between refreshes, so credentials with
-   * a very short remaining lifetime do not make every caller call the supplier. Only the refresh
-   * time is affected; how long the credentials are served is not.
-   */
-  private Duration withMinimumSpacing(Duration untilRefresh) {
-    Duration spacing = retrySpacing();
-    Duration minimum = spacing.compareTo(MIN_REFRESH_SPACING) < 0 ? spacing : MIN_REFRESH_SPACING;
-    return untilRefresh.compareTo(minimum) < 0 ? minimum : untilRefresh;
-  }
-
-  private Duration retrySpacing() {
-    return refreshInterval.compareTo(MAX_RETRY_SPACING) < 0 ? refreshInterval : MAX_RETRY_SPACING;
+        credentials, refreshAt.isAfter(expiration) ? expiration : refreshAt, expiration);
   }
 
   /**

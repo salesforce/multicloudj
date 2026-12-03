@@ -35,6 +35,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -280,11 +281,14 @@ class GcpAccessTokenSignerTest {
     assertTrue(transport.urls.isEmpty());
   }
 
+  private static Instant expiration() {
+    return Instant.now().plus(Duration.ofHours(1));
+  }
+
   private static RefreshableSessionCredentials refreshable(Supplier<StsCredentials> supplier) {
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(supplier)
-            .withRefreshInterval(Duration.ofHours(1))
             .build();
     return new RefreshableSessionCredentials(overrider.getSessionCredentialsSupplier());
   }
@@ -293,7 +297,7 @@ class GcpAccessTokenSignerTest {
   void signsWithTheCurrentTokenOfRefreshableCredentialsThatWereNeverRefreshed() {
     RecordingTransport transport = tokenInfoReturning("{\"email\":\"" + EMAIL + "\"}");
     RefreshableSessionCredentials credentials =
-        refreshable(() -> new StsCredentials("key", "secret", TOKEN));
+        refreshable(() -> new StsCredentials("key", "secret", TOKEN, expiration()));
 
     Optional<ServiceAccountSigner> signer =
         new GcpAccessTokenSigner().signerFor(options(credentials, transport));
@@ -312,7 +316,7 @@ class GcpAccessTokenSignerTest {
   void reusesTheSignerWhileRefreshableCredentialsKeepTheSameToken() {
     RecordingTransport transport = tokenInfoReturning("{\"email\":\"" + EMAIL + "\"}");
     RefreshableSessionCredentials credentials =
-        refreshable(() -> new StsCredentials("key", "secret", TOKEN));
+        refreshable(() -> new StsCredentials("key", "secret", TOKEN, expiration()));
     GcpAccessTokenSigner tokenSigner = new GcpAccessTokenSigner();
 
     ServiceAccountSigner first = tokenSigner.signerFor(options(credentials, transport)).get();
@@ -343,7 +347,7 @@ class GcpAccessTokenSignerTest {
   void failsWhenRefreshableCredentialsSupplyNoSecurityToken() {
     RecordingTransport transport = tokenInfoReturning("{}");
     RefreshableSessionCredentials credentials =
-        refreshable(() -> new StsCredentials("key", "secret", ""));
+        refreshable(() -> new StsCredentials("key", "secret", "", expiration()));
 
     assertThrows(
         UnAuthorizedException.class,

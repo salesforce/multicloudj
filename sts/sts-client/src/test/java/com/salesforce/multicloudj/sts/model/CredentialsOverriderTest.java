@@ -8,6 +8,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class CredentialsOverriderTest {
+  private static final Instant EXPIRATION = Instant.parse("2030-01-01T00:00:00Z");
+
+  private static StsCredentials suppliedCredentials() {
+    return new StsCredentials("key", "secret", "token", EXPIRATION);
+  }
+
   @Test
   public void testCredentialsOverriderBuilderWithProvidedValues() {
     StsCredentials stsCredentials = new StsCredentials("key", "secret", "token");
@@ -77,14 +83,13 @@ public class CredentialsOverriderTest {
   }
 
   @Test
-  public void testSessionWithSupplierAndInterval() {
+  public void testSessionWithSupplier() {
     Instant expiration = Instant.parse("2030-01-01T00:00:00Z");
     StsCredentials credentials = new StsCredentials("key", "secret", "token", expiration);
     Supplier<StsCredentials> supplier = () -> credentials;
     CredentialsOverrider credentialsOverrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(supplier)
-            .withRefreshInterval(Duration.ofMinutes(30))
             .build();
     Assertions.assertEquals(CredentialsType.SESSION, credentialsOverrider.getType());
     Assertions.assertNotNull(credentialsOverrider.getSessionCredentialsSupplier());
@@ -93,42 +98,7 @@ public class CredentialsOverriderTest {
     Assertions.assertEquals("secret", served.getAccessKeySecret());
     Assertions.assertEquals("token", served.getSecurityToken());
     Assertions.assertEquals(expiration, served.getExpiration());
-    Assertions.assertEquals(Duration.ofMinutes(30), credentialsOverrider.getRefreshInterval());
     Assertions.assertNull(credentialsOverrider.getSessionCredentials());
-  }
-
-  @Test
-  public void testSessionIntervalWithoutSupplierIsRejected() {
-    CredentialsOverrider.Builder builder =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withRefreshInterval(Duration.ofMinutes(30));
-    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
-  }
-
-  @Test
-  public void testSessionSupplierWithoutIntervalIsRejected() {
-    CredentialsOverrider.Builder builder =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"));
-    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
-  }
-
-  @Test
-  public void testSessionSupplierWithZeroIntervalIsRejected() {
-    CredentialsOverrider.Builder builder =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ZERO);
-    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
-  }
-
-  @Test
-  public void testSessionSupplierWithNegativeIntervalIsRejected() {
-    CredentialsOverrider.Builder builder =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ofSeconds(-1));
-    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
   }
 
   @Test
@@ -136,8 +106,7 @@ public class CredentialsOverriderTest {
     CredentialsOverrider.Builder builder =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentials(new StsCredentials("key", "secret", "token"))
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ofMinutes(30));
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials);
     Assertions.assertThrows(InvalidArgumentException.class, builder::build);
   }
 
@@ -149,20 +118,7 @@ public class CredentialsOverriderTest {
         }) {
       CredentialsOverrider.Builder builder =
           new CredentialsOverrider.Builder(type)
-              .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-              .withRefreshInterval(Duration.ofMinutes(30));
-      Assertions.assertThrows(InvalidArgumentException.class, builder::build, type.name());
-    }
-  }
-
-  @Test
-  public void testRefreshIntervalOnANonSessionTypeIsRejected() {
-    for (CredentialsType type :
-        new CredentialsType[] {
-          CredentialsType.ASSUME_ROLE, CredentialsType.ASSUME_ROLE_WEB_IDENTITY
-        }) {
-      CredentialsOverrider.Builder builder =
-          new CredentialsOverrider.Builder(type).withRefreshInterval(Duration.ofMinutes(30));
+              .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials);
       Assertions.assertThrows(InvalidArgumentException.class, builder::build, type.name());
     }
   }
@@ -171,8 +127,7 @@ public class CredentialsOverriderTest {
   public void testSessionWithSupplierAndRefreshWaitTimeout() {
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ofMinutes(30))
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials)
             .withRefreshWaitTimeout(Duration.ofSeconds(5))
             .build();
     Assertions.assertEquals(Duration.ofSeconds(5), overrider.getRefreshWaitTimeout());
@@ -182,8 +137,7 @@ public class CredentialsOverriderTest {
   public void testSessionRefreshWaitTimeoutIsOptional() {
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ofMinutes(30))
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials)
             .build();
     Assertions.assertNull(overrider.getRefreshWaitTimeout());
   }
@@ -213,20 +167,10 @@ public class CredentialsOverriderTest {
     for (Duration timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
       CredentialsOverrider.Builder builder =
           new CredentialsOverrider.Builder(CredentialsType.SESSION)
-              .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-              .withRefreshInterval(Duration.ofMinutes(30))
+              .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials)
               .withRefreshWaitTimeout(timeout);
       Assertions.assertThrows(InvalidArgumentException.class, builder::build, timeout.toString());
     }
-  }
-
-  @Test
-  public void testSessionWithFixedCredentialsAndAnIntervalIsRejected() {
-    CredentialsOverrider.Builder builder =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentials(new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ofMinutes(30));
-    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
   }
 
   @Test
@@ -249,11 +193,10 @@ public class CredentialsOverriderTest {
 
     Assertions.assertSame(fixed, overrider.getSessionCredentials());
     Assertions.assertNull(overrider.getSessionCredentialsSupplier());
-    Assertions.assertNull(overrider.getRefreshInterval());
   }
 
   @Test
-  public void testExistingTypesLeaveRefreshFieldsUnset() {
+  public void testExistingTypesLeaveSupplierFieldsUnset() {
     CredentialsOverrider session =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentials(new StsCredentials("key", "secret", "token"))
@@ -268,17 +211,17 @@ public class CredentialsOverriderTest {
     CredentialsOverrider[] overriders = {session, assumeRole, webIdentity};
     for (CredentialsOverrider overrider : overriders) {
       Assertions.assertNull(overrider.getSessionCredentialsSupplier());
-      Assertions.assertNull(overrider.getRefreshInterval());
+      Assertions.assertNull(overrider.getRefreshWaitTimeout());
     }
   }
 
   @Test
   public void testSessionOverriderWithASupplierExposesOneSupplierBackedByIt() {
-    StsCredentials supplied = new StsCredentials("key", "secret", "token");
+    StsCredentials supplied =
+        new StsCredentials("key", "secret", "token", Instant.now().plus(Duration.ofHours(1)));
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(() -> supplied)
-            .withRefreshInterval(Duration.ofMinutes(30))
             .build();
 
     Supplier<StsCredentials> credentials = overrider.getSessionCredentialsSupplier();
@@ -295,8 +238,7 @@ public class CredentialsOverriderTest {
   public void testSeparateOverridersDoNotShareASupplier() {
     CredentialsOverrider.Builder builder =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .withRefreshInterval(Duration.ofMinutes(30));
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials);
 
     CredentialsOverrider first = builder.build();
     CredentialsOverrider second = builder.build();
@@ -305,13 +247,4 @@ public class CredentialsOverriderTest {
         first.getSessionCredentialsSupplier(), second.getSessionCredentialsSupplier());
   }
 
-  @Test
-  void buildRejectsARefreshIntervalThatOverflowsTheCutoffArithmetic() {
-    CredentialsOverrider.Builder builder =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("id", "secret", "token"))
-            .withRefreshInterval(Duration.ofSeconds(Long.MAX_VALUE));
-
-    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
-  }
 }

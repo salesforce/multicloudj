@@ -10,7 +10,6 @@ import com.salesforce.multicloudj.sts.model.SignedAuthRequest;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.net.URI;
 import java.net.http.HttpRequest;
-import java.time.Duration;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -171,7 +170,6 @@ class AliStsUtilitiesTest {
             .withCredentialsOverrider(
                 new CredentialsOverrider.Builder(CredentialsType.SESSION)
                     .withSessionCredentialsSupplier(() -> credentials)
-                    .withRefreshInterval(Duration.ofMinutes(1))
                     .build());
 
     Assertions.assertThrows(UnSupportedOperationException.class, builder::build);
