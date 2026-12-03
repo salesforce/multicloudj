@@ -59,15 +59,14 @@ import java.util.function.Supplier;
  * <p>The supplier classifies its own failures. A {@link SubstrateSdkException} it throws, of any
  * type, is thrown unchanged, so its type and retryable flag reach the caller. Any other {@link
  * Exception} is wrapped in a retryable {@link UnknownException} caused by the original, including
- * one thrown while the result's credential values are read. A supplier
- * result that is {@code null}, already expired, or lacks a non-blank access key id, access key
- * secret or security token is a failed fetch that is thrown as a non-retryable {@link
- * UnAuthorizedException} and is never cached.
+ * one thrown while the result's credential values are read. A supplier result that is {@code
+ * null}, already expired, or lacks a non-blank security token is a failed fetch that is thrown as
+ * a non-retryable {@link UnAuthorizedException} and is never cached.
  *
  * <p>Supplier contract: the supplier may be called from any thread, may perform blocking I/O, and
  * should be safe to call repeatedly. At most one call is in flight at a time. It must return a
- * non-blank access key id, access key secret and security token, even for clouds that authenticate
- * with the security token alone.
+ * non-blank security token. The access key id and secret are passed through unchanged, and each
+ * provider validates the values it uses.
  *
  * <p>The supplier is never interrupted or abandoned: the caller that runs it waits for as long
  * as it runs, so suppliers should enforce their own I/O timeouts. Callers that find no servable
@@ -268,9 +267,11 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
       throw new UnknownException(
           "Failed to obtain refreshable session credentials from the supplier", e);
     }
-    requireNotBlank(accessKeyId, "access key id");
-    requireNotBlank(accessKeySecret, "access key secret");
-    requireNotBlank(securityToken, "security token");
+    if (securityToken == null || securityToken.isBlank()) {
+      throw new UnAuthorizedException(
+          "The refreshable session credentials supplier returned credentials without a security"
+              + " token");
+    }
     StsCredentials credentials =
         new StsCredentials(accessKeyId, accessKeySecret, securityToken, expiration);
     // All timing is measured from the end of the supplier call: a slow supplier must not publish
@@ -308,13 +309,6 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
     Duration spacing = retrySpacing();
     Duration minimum = spacing.compareTo(MIN_REFRESH_SPACING) < 0 ? spacing : MIN_REFRESH_SPACING;
     return untilRefresh.compareTo(minimum) < 0 ? minimum : untilRefresh;
-  }
-
-  private static void requireNotBlank(String value, String field) {
-    if (value == null || value.isBlank()) {
-      throw new UnAuthorizedException(
-          "The refreshable session credentials supplier returned credentials without an " + field);
-    }
   }
 
   private Duration retrySpacing() {

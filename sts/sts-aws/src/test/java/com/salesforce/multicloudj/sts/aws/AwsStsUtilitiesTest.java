@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.sts.aws;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.sts.client.StsUtilities;
 import com.salesforce.multicloudj.sts.driver.FlowCollector;
@@ -428,6 +429,29 @@ class AwsStsUtilitiesTest {
     Assertions.assertEquals("suppliedToken", first.getCredentials().getSecurityToken());
     Assertions.assertEquals("AKIDSUPPLIED", second.getCredentials().getAccessKeyId());
     Assertions.assertEquals(1, supplierCalls.get());
+  }
+
+  @Test
+  void refreshableSessionOverriderRejectsBlankAccessKeyIdOrSecret() {
+    StsCredentials[] unusable = {
+      new StsCredentials("", "secret-value", "token-value"),
+      new StsCredentials(null, "secret-value", "token-value"),
+      new StsCredentials("key-id-value", "", "token-value"),
+      new StsCredentials("key-id-value", null, "token-value")
+    };
+    for (StsCredentials credentials : unusable) {
+      StsUtilities utilities = refreshableStsUtil(() -> credentials);
+
+      UnAuthorizedException thrown =
+          Assertions.assertThrows(
+              UnAuthorizedException.class,
+              () -> utilities.newCloudNativeAuthSignedRequest(sampleRequest()));
+
+      Assertions.assertFalse(thrown.isRetryable());
+      Assertions.assertTrue(thrown.getMessage().contains("access key"), thrown.getMessage());
+      Assertions.assertFalse(thrown.getMessage().contains("secret-value"));
+      Assertions.assertFalse(thrown.getMessage().contains("key-id-value"));
+    }
   }
 
   @Test

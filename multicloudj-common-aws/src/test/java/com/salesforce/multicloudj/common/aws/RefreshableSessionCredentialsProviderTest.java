@@ -65,6 +65,55 @@ public class RefreshableSessionCredentialsProviderTest {
   }
 
   @Test
+  public void testBlankOrNullAccessKeyIdOrSecretIsRejectedWithoutEchoingValues() {
+    StsCredentials[] unusable = {
+      new StsCredentials(null, "secret-value", "token-value"),
+      new StsCredentials("", "secret-value", "token-value"),
+      new StsCredentials("  ", "secret-value", "token-value"),
+      new StsCredentials("key-id-value", null, "token-value"),
+      new StsCredentials("key-id-value", "", "token-value"),
+      new StsCredentials("key-id-value", "  ", "token-value")
+    };
+    for (int i = 0; i < unusable.length; i++) {
+      StsCredentials credentials = unusable[i];
+      String field = i < 3 ? "access key id" : "access key secret";
+      AwsCredentialsProvider provider = providerFor(() -> credentials);
+
+      UnAuthorizedException thrown =
+          Assertions.assertThrows(UnAuthorizedException.class, provider::resolveCredentials);
+
+      Assertions.assertFalse(thrown.isRetryable());
+      Assertions.assertTrue(thrown.getMessage().contains(field), thrown.getMessage());
+      Assertions.assertFalse(thrown.getMessage().contains("secret-value"));
+      Assertions.assertFalse(thrown.getMessage().contains("key-id-value"));
+      Assertions.assertFalse(thrown.getMessage().contains("token-value"));
+    }
+  }
+
+  @Test
+  public void testRequireSigningFieldsRejectsBlankValuesAndAcceptsCompleteCredentials() {
+    StsCredentials complete = new StsCredentials("key", "secret", "token");
+    Assertions.assertSame(
+        complete, RefreshableSessionCredentialsProvider.requireSigningFields(complete));
+
+    String[][] unusable = {
+      {null, "secret", "token"}, {" ", "secret", "token"},
+      {"key", null, "token"}, {"key", "", "token"},
+      {"key", "secret", null}, {"key", "secret", "  "}
+    };
+    for (String[] values : unusable) {
+      StsCredentials credentials = new StsCredentials(values[0], values[1], values[2]);
+
+      UnAuthorizedException thrown =
+          Assertions.assertThrows(
+              UnAuthorizedException.class,
+              () -> RefreshableSessionCredentialsProvider.requireSigningFields(credentials));
+
+      Assertions.assertFalse(thrown.isRetryable());
+    }
+  }
+
+  @Test
   public void testUnknownExpiryLeavesSessionCredentialsWithoutExpiry() {
     AwsCredentials credentials =
         providerFor(() -> new StsCredentials("key", "secret", "token", null)).resolveCredentials();

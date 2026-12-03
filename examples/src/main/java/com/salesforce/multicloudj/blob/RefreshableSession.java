@@ -36,8 +36,8 @@ import org.slf4j.LoggerFactory;
  *
  * <ul>
  *   <li>{@code refreshable.credentials.file} (required): path to a properties file holding the
- *       credentials: {@code accessKeyId}, {@code secretAccessKey} and {@code sessionToken}, plus
- *       an optional {@code expiration} as an ISO-8601 instant such as {@code
+ *       credentials: {@code sessionToken}, plus {@code accessKeyId} and {@code
+ *       secretAccessKey} for providers that sign with them, and an optional {@code expiration} as an ISO-8601 instant such as {@code
  *       2030-01-01T00:00:00Z}.
  *   <li>{@code refreshable.refresh.interval.seconds} (optional, default 30): how often the SDK
  *       calls the supplier.
@@ -127,11 +127,11 @@ public class RefreshableSession {
       throw new UnknownException("Failed to read credentials from " + file, e);
     }
 
-    // The access key id and secret are not used by every provider; some authenticate with the
-    // session token alone. The SDK rejects credentials that lack any of the three, so all are
-    // required here and the same file works for all providers.
-    String accessKeyId = required(properties, "accessKeyId");
-    String secretAccessKey = required(properties, "secretAccessKey");
+    // Only the session token is required by every provider. Some providers also sign with the
+    // access key id and secret and reject credentials that lack them, so a file for those must
+    // carry them; providers that authenticate with the token alone ignore them.
+    String accessKeyId = properties.getProperty("accessKeyId", "").trim();
+    String secretAccessKey = properties.getProperty("secretAccessKey", "").trim();
     String sessionToken = required(properties, "sessionToken");
 
     String expiration = properties.getProperty("expiration");

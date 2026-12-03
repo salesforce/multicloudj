@@ -314,9 +314,8 @@ class CredentialsRefresherTest {
   void contractViolationsAreNonRetryableUnAuthorizedExceptions() {
     StsCredentials[] violations = {
       null,
-      new StsCredentials(" ", "secret", "token"),
-      new StsCredentials("id", "", "token"),
       new StsCredentials("id", "secret", null),
+      new StsCredentials("id", "secret", "  "),
       expiring("expired", Duration.ZERO)
     };
     for (StsCredentials violation : violations) {
@@ -949,53 +948,28 @@ class CredentialsRefresherTest {
   }
 
   @Test
-  void credentialsWithoutAnAccessKeyIdOrSecretAreAFailedFetch() {
-    StsCredentials[] unusable = {
-      new StsCredentials(null, "secret-value", "token"),
-      new StsCredentials("", "secret-value", "token"),
-      new StsCredentials("   ", "secret-value", "token"),
-      new StsCredentials("key-id-value", null, "token"),
-      new StsCredentials("key-id-value", "", "token"),
-      new StsCredentials("key-id-value", "   ", "token")
-    };
-    for (StsCredentials credentials : unusable) {
+  void credentialsWithoutAnAccessKeyIdOrSecretAreAcceptedAsLongAsTheyHaveAToken() {
+    String[][] values = {{"", ""}, {null, null}, {"   ", "secret-value"}, {"key-id-value", null}};
+    for (String[] value : values) {
       ScriptedSupplier supplier =
-          new ScriptedSupplier().thenReturn(credentials).thenReturn(plain("v1"));
+          new ScriptedSupplier()
+              .thenReturn(new StsCredentials(value[0], value[1], "token-1"))
+              .thenReturn(new StsCredentials(value[0], value[1], "token-2"));
       CredentialsRefresher refresher = refresherFor(supplier);
 
-      UnAuthorizedException thrown =
-          Assertions.assertThrows(UnAuthorizedException.class, refresher::get);
+      StsCredentials first = refresher.get();
 
-      Assertions.assertTrue(
-          thrown.getMessage().contains("access key"), "unexpected message: " + thrown.getMessage());
-      Assertions.assertFalse(thrown.getMessage().contains("secret-value"));
-      Assertions.assertFalse(thrown.getMessage().contains("key-id-value"));
-      clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
-      Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
+      Assertions.assertEquals(StsCredentials.class, first.getClass());
+      Assertions.assertEquals(value[0], first.getAccessKeyId());
+      Assertions.assertEquals(value[1], first.getAccessKeySecret());
+      Assertions.assertEquals("token-1", first.getSecurityToken());
+      Assertions.assertSame(first, refresher.get());
+      Assertions.assertEquals(1, supplier.calls());
+
+      clock.advance(INTERVAL);
+      Assertions.assertEquals("token-2", refresher.get().getSecurityToken());
+      Assertions.assertEquals(2, supplier.calls());
     }
-  }
-
-  @Test
-  void credentialsWithoutAnAccessKeyIdOrSecretDoNotReplaceTheLastGoodCredentials() {
-    ScriptedSupplier supplier =
-        new ScriptedSupplier()
-            .thenReturn(plain("v1"))
-            .thenReturn(new StsCredentials("", "secret", "token"))
-            .thenReturn(new StsCredentials("v3", null, "token"))
-            .thenReturn(plain("v4"));
-    CredentialsRefresher refresher = refresherFor(supplier);
-    refresher.get();
-
-    clock.advance(INTERVAL);
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(2, supplier.calls());
-
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
-    Assertions.assertEquals("v1", refresher.get().getAccessKeyId());
-    Assertions.assertEquals(3, supplier.calls());
-
-    clock.advance(CredentialsRefresher.MAX_RETRY_SPACING);
-    Assertions.assertEquals("v4", refresher.get().getAccessKeyId());
   }
 
   @Test

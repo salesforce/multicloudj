@@ -33,8 +33,10 @@ import java.util.function.Supplier;
  * #refreshIfExpired()} first. Here {@link #refreshIfExpired()} always re-reads the supplier.
  *
  * <p>Only the security token is used. The access key id and secret of the supplied credentials are
- * ignored. A supplier that returns an empty security token is rejected with an {@link
- * InvalidArgumentException}.
+ * ignored. A blank security token is rejected: a supplier built from a credentials overrider fails
+ * the fetch with an {@link com.salesforce.multicloudj.common.exceptions.UnAuthorizedException}
+ * before the token reaches these credentials, and a plain supplier given directly to this class
+ * is rejected with an {@link InvalidArgumentException}.
  *
  * <p>Failures from the supplier, such as an unavailable credentials source, propagate unchanged
  * from the synchronous methods and are delivered through {@link RequestMetadataCallback#onFailure}

@@ -1,5 +1,6 @@
 package com.salesforce.multicloudj.common.aws;
 
+import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.time.Instant;
 import java.util.function.Supplier;
@@ -24,7 +25,7 @@ public class RefreshableSessionCredentialsProvider implements AwsCredentialsProv
 
   @Override
   public AwsCredentials resolveCredentials() {
-    StsCredentials credentials = credentialsSupplier.get();
+    StsCredentials credentials = requireSigningFields(credentialsSupplier.get());
     AwsSessionCredentials.Builder session =
         AwsSessionCredentials.builder()
             .accessKeyId(credentials.getAccessKeyId())
@@ -35,5 +36,26 @@ public class RefreshableSessionCredentialsProvider implements AwsCredentialsProv
       session.expirationTime(expiration);
     }
     return session.build();
+  }
+
+  /**
+   * Returns the credentials after checking that the access key id, access key secret and security
+   * token that AWS request signing needs are all non-blank. The AWS SDK only rejects null values,
+   * so blank values would otherwise be used to sign requests.
+   *
+   * @throws UnAuthorizedException naming the missing field, never its value
+   */
+  public static StsCredentials requireSigningFields(StsCredentials credentials) {
+    requireNotBlank(credentials.getAccessKeyId(), "access key id");
+    requireNotBlank(credentials.getAccessKeySecret(), "access key secret");
+    requireNotBlank(credentials.getSecurityToken(), "security token");
+    return credentials;
+  }
+
+  private static void requireNotBlank(String value, String field) {
+    if (value == null || value.isBlank()) {
+      throw new UnAuthorizedException(
+          "The refreshable session credentials supplier returned credentials without an " + field);
+    }
   }
 }

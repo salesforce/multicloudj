@@ -102,6 +102,17 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
+  void emptyKeyAndSecretWithAValidTokenAreServedThroughTheRealRefresher() throws Exception {
+    RefreshableSessionCredentials credentials =
+        credentialsFor(new ControlledSupplier(new StsCredentials("", "", "token-1")));
+
+    Map<String, List<String>> metadata = credentials.getRequestMetadata(URI_UNDER_TEST);
+
+    assertEquals(List.of("Bearer token-1"), metadata.get("Authorization"));
+    assertEquals(1, metadata.size());
+  }
+
+  @Test
   void everyRequestPullsFromTheRefresherAndTheSupplierIsCalledOnce() throws Exception {
     ControlledSupplier supplier = new ControlledSupplier(plain("token-1"));
     RefreshableSessionCredentials credentials = credentialsFor(supplier);
