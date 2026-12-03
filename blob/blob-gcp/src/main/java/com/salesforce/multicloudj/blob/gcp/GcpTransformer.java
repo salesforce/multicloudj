@@ -71,6 +71,7 @@ public class GcpTransformer {
 
   private final String bucket;
   private static final String TAG_PREFIX = "gcp-tag-";
+  static final String EXPIRATION_ANCHOR_METADATA_KEY = "multicloudj-expiration-anchor";
   // RFC 9110 token characters.
   private static final Pattern HEADER_TOKEN = Pattern.compile("[A-Za-z0-9!#$%&'*+.^_`|~-]+");
   // Visible ASCII with optional inner spaces. HTTP strips leading and trailing whitespace from
@@ -270,12 +271,16 @@ public class GcpTransformer {
               .build();
     }
 
+    Map<String, String> metadata =
+        blob.getMetadata() == null ? new HashMap<>() : new HashMap<>(blob.getMetadata());
+    metadata.remove(EXPIRATION_ANCHOR_METADATA_KEY);
+
     return BlobMetadata.builder()
         .key(blob.getName())
         .versionId(blob.getGeneration() != null ? blob.getGeneration().toString() : null)
         .eTag(blob.getEtag())
         .objectSize(blob.getSize())
-        .metadata(blob.getMetadata() == null ? Collections.emptyMap() : blob.getMetadata())
+        .metadata(metadata)
         .lastModified(
             blob.getUpdateTimeOffsetDateTime() != null
                 ? blob.getUpdateTimeOffsetDateTime().toInstant()

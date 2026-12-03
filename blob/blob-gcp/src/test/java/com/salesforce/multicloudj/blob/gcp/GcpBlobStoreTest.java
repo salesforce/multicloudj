@@ -31,16 +31,20 @@ import static org.mockito.Mockito.when;
 import com.google.api.client.http.HttpHeaders;
 import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.http.LowLevelHttpRequest;
+import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.client.testing.http.MockHttpTransport;
 import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
+import com.google.api.client.util.DateTime;
 import com.google.api.gax.paging.Page;
 import com.google.api.gax.rpc.ApiException;
 import com.google.api.gax.rpc.StatusCode;
+import com.google.api.services.storage.model.StorageObject;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.BaseServiceException;
 import com.google.cloud.BatchResult;
+import com.google.cloud.NoCredentials;
 import com.google.cloud.ReadChannel;
 import com.google.cloud.http.HttpTransportOptions;
 import com.google.cloud.storage.Blob;
@@ -2265,6 +2269,146 @@ class GcpBlobStoreTest {
 
     assertThrows(ResourceNotFoundException.class, () -> gcpBlobStore.doDeleteTags(TEST_KEY));
     verify(mockStorage, never()).update(any(BlobInfo.class));
+  }
+
+  @Test
+  void testDoSetTags_RewriteKeepsOriginalExpirationAnchor() throws Exception {
+    OffsetDateTime original = OffsetDateTime.parse("2026-01-01T00:00:00Z");
+    String anchorKey = "multicloudj-expiration-anchor";
+    BlobId id = BlobId.of(TEST_BUCKET, TEST_KEY);
+    when(mockTransformer.toBlobId(TEST_KEY, null)).thenReturn(id);
+    Blob initial =
+        tagLifecycleSnapshot(
+            1L,
+            original,
+            original.plusDays(30),
+            Map.of("gcp-tag-expiration-days", "30", "owner", "alice"));
+    when(mockStorage.get(id)).thenReturn(initial);
+    when(mockStorage.copy(any(Storage.CopyRequest.class))).thenReturn(mockCopyWriter);
+
+    gcpBlobStore.doSetTags(TEST_KEY, Map.of("expiration-days", "10"));
+
+    ArgumentCaptor<Storage.CopyRequest> copies = ArgumentCaptor.forClass(Storage.CopyRequest.class);
+    verify(mockStorage).copy(copies.capture());
+    BlobInfo shortened = copies.getValue().getTarget();
+    assertEquals(original.plusDays(10), shortened.getCustomTimeOffsetDateTime());
+    assertEquals(original.toString(), shortened.getMetadata().get(anchorKey));
+    Blob rewritten =
+        tagLifecycleSnapshot(
+            2L,
+            original.plusDays(5),
+            shortened.getCustomTimeOffsetDateTime(),
+            shortened.getMetadata());
+    when(mockStorage.get(id)).thenReturn(rewritten);
+
+    gcpBlobStore.doSetTags(TEST_KEY, Map.of("expiration-days", "10", "team", "sdk"));
+
+    ArgumentCaptor<BlobInfo> updates = ArgumentCaptor.forClass(BlobInfo.class);
+    verify(mockStorage).update(updates.capture(), any(Storage.BlobTargetOption[].class));
+    assertEquals(original.plusDays(10), updates.getValue().getCustomTimeOffsetDateTime());
+    assertEquals("sdk", updates.getValue().getMetadata().get("gcp-tag-team"));
+    verify(mockStorage, times(1)).copy(any(Storage.CopyRequest.class));
+
+    gcpBlobStore.doSetTags(TEST_KEY, Map.of("expiration-days", "5"));
+
+    verify(mockStorage, times(2)).copy(copies.capture());
+    BlobInfo shortenedAgain = copies.getValue().getTarget();
+    assertEquals(original.plusDays(5), shortenedAgain.getCustomTimeOffsetDateTime());
+    assertEquals(original.toString(), shortenedAgain.getMetadata().get(anchorKey));
+  }
+
+  @Test
+  void testDoSetTags_OriginalAnchorSurvivesDeleteAndRestore() throws Exception {
+    OffsetDateTime original = OffsetDateTime.parse("2026-01-01T00:00:00Z");
+    String anchorKey = "multicloudj-expiration-anchor";
+    BlobId id = BlobId.of(TEST_BUCKET, TEST_KEY);
+    when(mockTransformer.toBlobId(TEST_KEY, null)).thenReturn(id);
+    Blob rewritten =
+        tagLifecycleSnapshot(
+            2L,
+            original.plusDays(5),
+            original.plusDays(10),
+            Map.of(
+                anchorKey, original.toString(), "gcp-tag-expiration-days", "10", "owner", "alice"));
+    when(mockStorage.get(id)).thenReturn(rewritten);
+
+    gcpBlobStore.doDeleteTags(TEST_KEY);
+
+    ArgumentCaptor<BlobInfo> updates = ArgumentCaptor.forClass(BlobInfo.class);
+    verify(mockStorage).update(updates.capture(), any(Storage.BlobTargetOption[].class));
+    BlobInfo removed = updates.getValue();
+    assertEquals(original.toString(), removed.getMetadata().get(anchorKey));
+    Blob withoutTags =
+        tagLifecycleSnapshot(
+            2L, original.plusDays(5), removed.getCustomTimeOffsetDateTime(), removed.getMetadata());
+    when(mockStorage.get(id)).thenReturn(withoutTags);
+    when(mockStorage.copy(any(Storage.CopyRequest.class))).thenReturn(mockCopyWriter);
+
+    gcpBlobStore.doSetTags(TEST_KEY, Map.of("expiration-days", "30"));
+
+    ArgumentCaptor<Storage.CopyRequest> copies = ArgumentCaptor.forClass(Storage.CopyRequest.class);
+    verify(mockStorage).copy(copies.capture());
+    assertEquals(
+        original.plusDays(30), copies.getValue().getTarget().getCustomTimeOffsetDateTime());
+    assertEquals(original.toString(), copies.getValue().getTarget().getMetadata().get(anchorKey));
+  }
+
+  @Test
+  void testDoSetTags_InvalidAnchorFallsBackToCreationTime() throws Exception {
+    OffsetDateTime original = OffsetDateTime.parse("2026-01-01T00:00:00Z");
+    String anchorKey = "multicloudj-expiration-anchor";
+    BlobId id = BlobId.of(TEST_BUCKET, TEST_KEY);
+    when(mockTransformer.toBlobId(TEST_KEY, null)).thenReturn(id);
+    when(mockStorage.get(id))
+        .thenReturn(
+            tagLifecycleSnapshot(
+                1L,
+                original,
+                original.plusDays(30),
+                Map.of(anchorKey, "invalid", "gcp-tag-expiration-days", "30")));
+    when(mockStorage.copy(any(Storage.CopyRequest.class))).thenReturn(mockCopyWriter);
+
+    gcpBlobStore.doSetTags(TEST_KEY, Map.of("expiration-days", "10"));
+
+    ArgumentCaptor<Storage.CopyRequest> copies = ArgumentCaptor.forClass(Storage.CopyRequest.class);
+    verify(mockStorage).copy(copies.capture());
+    assertEquals(original.toString(), copies.getValue().getTarget().getMetadata().get(anchorKey));
+    assertEquals(
+        original.plusDays(10), copies.getValue().getTarget().getCustomTimeOffsetDateTime());
+  }
+
+  private Blob tagLifecycleSnapshot(
+      long generation,
+      OffsetDateTime creation,
+      OffsetDateTime customTime,
+      Map<String, String> metadata)
+      throws Exception {
+    Map<String, String> stored = new HashMap<>(metadata);
+    stored.values().removeIf(value -> value == null);
+    StorageObject object =
+        new StorageObject()
+            .setBucket(TEST_BUCKET)
+            .setName(TEST_KEY)
+            .setGeneration(generation)
+            .setMetageneration(3L)
+            .setMetadata(stored)
+            .setTimeCreated(new DateTime(creation.toInstant().toEpochMilli(), 0))
+            .setCustomTime(new DateTime(customTime.toInstant().toEpochMilli(), 0));
+    MockLowLevelHttpResponse response =
+        new MockLowLevelHttpResponse()
+            .setContentType("application/json")
+            .setContent(GsonFactory.getDefaultInstance().toString(object));
+    MockHttpTransport transport =
+        new MockHttpTransport.Builder().setLowLevelHttpResponse(response).build();
+    try (Storage snapshotReader =
+        StorageOptions.newBuilder()
+            .setCredentials(NoCredentials.getInstance())
+            .setTransportOptions(
+                HttpTransportOptions.newBuilder().setHttpTransportFactory(() -> transport).build())
+            .build()
+            .getService()) {
+      return snapshotReader.get(BlobId.of(TEST_BUCKET, TEST_KEY));
+    }
   }
 
   @Test
