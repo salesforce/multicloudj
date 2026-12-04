@@ -457,6 +457,72 @@ public class AbstractSubscriptionTest {
   }
 
   @Test
+  void testNextPrefetchBackoffDoublesUpToCap() {
+    assertEquals(Duration.ofSeconds(1), AbstractSubscription.nextPrefetchBackoff(Duration.ZERO));
+    assertEquals(
+        Duration.ofSeconds(2), AbstractSubscription.nextPrefetchBackoff(Duration.ofSeconds(1)));
+    assertEquals(
+        Duration.ofSeconds(30), AbstractSubscription.nextPrefetchBackoff(Duration.ofSeconds(16)));
+    assertEquals(
+        Duration.ofSeconds(30), AbstractSubscription.nextPrefetchBackoff(Duration.ofSeconds(30)));
+  }
+
+  /**
+   * Subscription whose receive calls follow a script: {@code true} fails with a retryable error,
+   * {@code false} returns one message. Records the {@link System#nanoTime()} of every call.
+   */
+  private static TestSubscription scriptedSubscription(
+      List<Boolean> failures, List<Long> callTimes) {
+    AtomicInteger call = new AtomicInteger();
+    return new TestSubscription(new MockMessageSource()) {
+      @Override
+      protected List<Message> doReceiveBatch(int batchSize) {
+        callTimes.add(System.nanoTime());
+        int i = call.getAndIncrement();
+        if (i < failures.size() && failures.get(i)) {
+          throw new RuntimeException(new java.net.SocketTimeoutException());
+        }
+        return List.of(Message.builder().withBody(("m" + i).getBytes()).build());
+      }
+
+      @Override
+      public boolean isRetryable(Throwable error) {
+        return error.getCause() instanceof java.net.SocketTimeoutException;
+      }
+    };
+  }
+
+  @Test
+  @Timeout(10)
+  void testRetryableReceiveFailureDelaysNextReceive() throws Exception {
+    List<Long> callTimes = Collections.synchronizedList(new ArrayList<>());
+    TestSubscription sub = scriptedSubscription(List.of(true, false), callTimes);
+
+    assertEquals("m1", new String(sub.receive().getBody()));
+
+    assertTrue(
+        callTimes.get(1) - callTimes.get(0) >= Duration.ofSeconds(1).toNanos(),
+        "receive retried before the initial backoff elapsed");
+    sub.close();
+  }
+
+  @Test
+  @Timeout(10)
+  void testPrefetchBackoffResetsAfterSuccessfulReceive() throws Exception {
+    List<Long> callTimes = Collections.synchronizedList(new ArrayList<>());
+    TestSubscription sub = scriptedSubscription(List.of(true, false, true, false), callTimes);
+
+    assertEquals("m1", new String(sub.receive().getBody()));
+    assertEquals("m3", new String(sub.receive().getBody()));
+
+    // Without the reset, the failure after a success would wait the doubled 2s backoff.
+    long secondDelay = callTimes.get(3) - callTimes.get(2);
+    assertTrue(secondDelay >= Duration.ofSeconds(1).toNanos());
+    assertTrue(secondDelay < Duration.ofSeconds(2).toNanos(), "backoff was not reset");
+    sub.close();
+  }
+
+  @Test
   void testAdvancedShutdownLogic() throws Exception {
     MockMessageSource source = new MockMessageSource();
     source.addMessages(List.of(Message.builder().withBody("test".getBytes()).build()));

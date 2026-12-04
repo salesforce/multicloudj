@@ -110,6 +110,25 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
      * trying to achieve it.
      */
     static final int MAX_BATCH_SIZE = 3000;
+
+    /**
+     * Delay before the first prefetch after a retryable receive failure. Each further consecutive
+     * failure doubles the delay up to {@link #MAX_PREFETCH_BACKOFF}, so a throttled or unavailable
+     * service is not hit with back-to-back receive calls.
+     */
+    static final Duration INITIAL_PREFETCH_BACKOFF = Duration.ofSeconds(1);
+
+    static final Duration MAX_PREFETCH_BACKOFF = Duration.ofSeconds(30);
+  }
+
+  static Duration nextPrefetchBackoff(Duration current) {
+    if (current.isZero()) {
+      return QueueConfig.INITIAL_PREFETCH_BACKOFF;
+    }
+    Duration doubled = current.multipliedBy(2);
+    return doubled.compareTo(QueueConfig.MAX_PREFETCH_BACKOFF) > 0
+        ? QueueConfig.MAX_PREFETCH_BACKOFF
+        : doubled;
   }
 
   private final ExecutorService backgroundPool;
@@ -131,6 +150,15 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
 
   /** Flag indicating whether a prefetch operation is currently in progress. */
   private final AtomicBoolean prefetchInFlight = new AtomicBoolean(false);
+
+  /**
+   * Backoff applied after the most recent run of consecutive retryable prefetch failures; zero once
+   * a prefetch succeeds. Guarded by {@link #lock}.
+   */
+  private Duration prefetchBackoff = Duration.ZERO;
+
+  /** {@link System#nanoTime()} before which no prefetch is started. Guarded by {@link #lock}. */
+  private long prefetchNotBeforeNanos;
 
   /** Flag indicating whether the subscription has been shut down. */
   protected final AtomicBoolean isShutdown = new AtomicBoolean(false);
@@ -569,6 +597,9 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
     if (isShutdown.get() || prefetchInFlight.get()) {
       return;
     }
+    if (!prefetchBackoff.isZero() && System.nanoTime() - prefetchNotBeforeNanos < 0) {
+      return;
+    }
     int qSize = queue.size();
     if (qSize <= (int) (runningBatchSize * QueueConfig.PREFETCH_RATIO)) {
       int batchSize = updateBatchSize();
@@ -693,6 +724,7 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
         // woken receive() re-reads prefetchInFlight consistently and never re-enters the wait
         // observing a still-true flag whose later clearing would carry no signal.
         prefetchInFlight.set(false);
+        prefetchBackoff = Duration.ZERO;
         queue.addAll(msgs);
         batchArrived.signalAll();
       } finally {
@@ -705,8 +737,10 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
         // woken receive() re-reads prefetchInFlight consistently and never re-enters the wait
         // observing a still-true flag whose later clearing would carry no signal.
         prefetchInFlight.set(false);
-        // Set permanentError if the error is not retryable
-        if (!isRetryable(t)) {
+        if (isRetryable(t)) {
+          prefetchBackoff = nextPrefetchBackoff(prefetchBackoff);
+          prefetchNotBeforeNanos = System.nanoTime() + prefetchBackoff.toNanos();
+        } else {
           permanentError.compareAndSet(null, t);
         }
         batchArrived.signalAll();
