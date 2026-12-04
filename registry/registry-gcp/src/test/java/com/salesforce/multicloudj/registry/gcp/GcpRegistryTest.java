@@ -9,9 +9,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -25,15 +27,24 @@ import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.GcpCredentialsProvider;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.registry.driver.AuthChallenge;
 import com.salesforce.multicloudj.registry.driver.BearerTokenExchange;
 import com.salesforce.multicloudj.registry.model.Platform;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import java.io.IOException;
 import java.util.Date;
+import org.apache.http.HttpStatus;
+import org.apache.http.StatusLine;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpGet;
+import org.apache.http.entity.StringEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
+import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 class GcpRegistryTest {
@@ -448,5 +459,98 @@ class GcpRegistryTest {
               .getMessage()
               .contains("Failed to refresh GCP credentials"));
     }
+  }
+
+  @Test
+  void testGetAuthorizationHeader_RetriesTokenExchange_WhenRetryConfigSet() throws Exception {
+    RetryConfig retryConfig =
+        RetryConfig.builder()
+            .mode(RetryConfig.Mode.FIXED)
+            .maxAttempts(3)
+            .fixedDelayMillis(1L)
+            .build();
+    GoogleCredentials credentials = mock(GoogleCredentials.class);
+    when(credentials.getAccessToken())
+        .thenReturn(
+            new AccessToken("identity-token", new Date(System.currentTimeMillis() + 3600000)));
+
+    CloseableHttpResponse unavailable = mockHttpResponse(HttpStatus.SC_SERVICE_UNAVAILABLE);
+    CloseableHttpResponse ok = mockHttpResponse(HttpStatus.SC_OK);
+    when(ok.getEntity()).thenReturn(new StringEntity("{\"access_token\": \"bearer-token\"}"));
+    CloseableHttpClient httpClient = mock(CloseableHttpClient.class);
+    when(httpClient.execute(any(HttpGet.class))).thenReturn(unavailable, ok);
+
+    GcpRegistry registry =
+        new GcpRegistry(
+            new GcpRegistry.Builder()
+                .withRegistryEndpoint(TEST_REGISTRY_ENDPOINT)
+                .withRetryConfig(retryConfig),
+            httpClient,
+            credentials);
+
+    assertEquals(
+        "Bearer bearer-token", registry.getAuthorizationHeader(BEARER_CHALLENGE, TEST_REPOSITORY));
+    verify(httpClient, times(2)).execute(any(HttpGet.class));
+    registry.close();
+  }
+
+  @Test
+  void testTokenHttpClient_ConfiguredFromRetryConfig_WhenNoClientInjected() throws Exception {
+    RetryConfig retryConfig =
+        RetryConfig.builder()
+            .mode(RetryConfig.Mode.FIXED)
+            .maxAttempts(3)
+            .fixedDelayMillis(1L)
+            .attemptTimeout(1500L)
+            .build();
+    GoogleCredentials credentials = mock(GoogleCredentials.class);
+    when(credentials.getAccessToken())
+        .thenReturn(
+            new AccessToken("identity-token", new Date(System.currentTimeMillis() + 3600000)));
+
+    HttpClientBuilder ociBuilder = mock(HttpClientBuilder.class, RETURNS_SELF);
+    when(ociBuilder.build()).thenReturn(mock(CloseableHttpClient.class));
+    HttpClientBuilder tokenBuilder = mock(HttpClientBuilder.class, RETURNS_SELF);
+    CloseableHttpClient tokenClient = mock(CloseableHttpClient.class);
+    when(tokenBuilder.build()).thenReturn(tokenClient);
+    CloseableHttpResponse ok = mockHttpResponse(HttpStatus.SC_OK);
+    when(ok.getEntity()).thenReturn(new StringEntity("{\"access_token\": \"bearer-token\"}"));
+    when(tokenClient.execute(any(HttpGet.class))).thenReturn(ok);
+
+    try (MockedStatic<HttpClients> mockedHttpClients = mockStatic(HttpClients.class)) {
+      // The OCI transport builds its client in the superclass constructor, before the token client.
+      mockedHttpClients.when(HttpClients::custom).thenReturn(ociBuilder, tokenBuilder);
+
+      GcpRegistry registry =
+          new GcpRegistry(
+              new GcpRegistry.Builder()
+                  .withRegistryEndpoint(TEST_REGISTRY_ENDPOINT)
+                  .withRetryConfig(retryConfig),
+              null,
+              credentials);
+
+      assertEquals(
+          "Bearer bearer-token",
+          registry.getAuthorizationHeader(BEARER_CHALLENGE, TEST_REPOSITORY));
+      verify(tokenClient).execute(any(HttpGet.class));
+      mockedHttpClients.verify(HttpClients::createDefault, never());
+      verify(tokenBuilder).disableAutomaticRetries();
+      ArgumentCaptor<RequestConfig> requestConfig = ArgumentCaptor.forClass(RequestConfig.class);
+      verify(tokenBuilder).setDefaultRequestConfig(requestConfig.capture());
+      assertEquals(1500, requestConfig.getValue().getConnectionRequestTimeout());
+      assertEquals(1500, requestConfig.getValue().getConnectTimeout());
+      assertEquals(1500, requestConfig.getValue().getSocketTimeout());
+
+      registry.close();
+      verify(tokenClient).close();
+    }
+  }
+
+  private static CloseableHttpResponse mockHttpResponse(int statusCode) {
+    CloseableHttpResponse response = mock(CloseableHttpResponse.class);
+    StatusLine statusLine = mock(StatusLine.class);
+    when(statusLine.getStatusCode()).thenReturn(statusCode);
+    when(response.getStatusLine()).thenReturn(statusLine);
+    return response;
   }
 }
