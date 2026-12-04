@@ -103,7 +103,7 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
-  void emptyKeyAndSecretWithAValidTokenAreServedThroughTheRealRefresher() throws Exception {
+  void emptyKeyAndSecretWithAValidTokenAreServedThroughTheRealSupplier() throws Exception {
     RefreshableSessionCredentials credentials =
         credentialsFor(new ControlledSupplier(new StsCredentials("", "", "token-1", EXPIRATION)));
 
@@ -114,7 +114,7 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
-  void everyRequestPullsFromTheRefresherAndTheSupplierIsCalledOnce() throws Exception {
+  void everyRequestPullsFromTheRefreshingSupplierAndTheSupplierIsCalledOnce() throws Exception {
     ControlledSupplier supplier = new ControlledSupplier(plain("token-1"));
     RefreshableSessionCredentials credentials = credentialsFor(supplier);
     assertEquals(0, supplier.calls.get(), "nothing is fetched until the first request");
@@ -244,7 +244,7 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
-  void refreshIfExpiredPopulatesTheCachedTokenFromTheRefresher() throws Exception {
+  void refreshIfExpiredPopulatesTheCachedTokenFromTheRefreshingSupplier() throws Exception {
     ControlledSupplier supplier = new ControlledSupplier(plain("token-1"));
     RefreshableSessionCredentials credentials = credentialsFor(supplier);
     assertNull(credentials.getAccessToken(), "the library cache is empty before any refresh");
@@ -255,7 +255,10 @@ class RefreshableSessionCredentialsTest {
     AccessToken token = credentials.getAccessToken();
     assertEquals("token-1", token.getTokenValue());
     assertEquals(Date.from(EXPIRATION), token.getExpirationTime());
-    assertEquals(1, supplier.calls.get(), "the refresher serves repeat refreshes from its cache");
+    assertEquals(
+        1,
+        supplier.calls.get(),
+        "the refreshing supplier serves repeat refreshes from its cache");
   }
 
   @Test
@@ -342,7 +345,7 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
-  void copyMethodsThatWouldDropTheRefresherFailClosed() {
+  void copyMethodsThatWouldDropTheRefreshingSupplierFailClosed() {
     RefreshableSessionCredentials credentials =
         credentialsFor(new ControlledSupplier(plain("token-1")));
 
@@ -352,7 +355,7 @@ class RefreshableSessionCredentialsTest {
   }
 
   @Test
-  void copyMethodsThatReturnTheSameInstanceKeepTheRefresher() {
+  void copyMethodsThatReturnTheSameInstanceKeepTheRefreshingSupplier() {
     RefreshableSessionCredentials credentials =
         credentialsFor(new ControlledSupplier(plain("token-1")));
 

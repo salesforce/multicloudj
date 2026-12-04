@@ -261,7 +261,10 @@ public class GcpCredentialsProviderTest {
     second.getRequestMetadata(null);
 
     assertEquals(first, second);
-    assertEquals(1, supplierCalls.get(), "every credentials object uses the overrider's refresher");
+    assertEquals(
+        1,
+        supplierCalls.get(),
+        "every credentials object uses the overrider's refreshing supplier");
   }
 
   @Test

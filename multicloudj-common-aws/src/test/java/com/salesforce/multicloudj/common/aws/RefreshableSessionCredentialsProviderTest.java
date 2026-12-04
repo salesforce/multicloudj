@@ -128,7 +128,7 @@ public class RefreshableSessionCredentialsProviderTest {
   }
 
   @Test
-  public void testCachingIsLeftToTheRefresher() {
+  public void testCachingIsLeftToTheRefreshingSupplier() {
     AtomicInteger calls = new AtomicInteger();
     AwsCredentialsProvider provider =
         providerFor(() -> credentials("key" + calls.incrementAndGet(), "secret", "token"));

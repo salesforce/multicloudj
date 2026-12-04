@@ -163,7 +163,7 @@ public class CredentialsProviderTest {
   }
 
   @Test
-  public void testSessionOverriderWithASupplierSharesOneRefresherAcrossProviders() {
+  public void testSessionOverriderWithASupplierSharesOneRefreshingSupplierAcrossProviders() {
     AtomicInteger supplierCalls = new AtomicInteger();
     CredentialsOverrider credentialsOverrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)

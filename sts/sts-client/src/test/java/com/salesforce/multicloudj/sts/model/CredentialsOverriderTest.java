@@ -184,7 +184,7 @@ public class CredentialsOverriderTest {
   }
 
   @Test
-  public void testSessionWithOnlyFixedCredentialsHasNoRefresher() {
+  public void testSessionWithOnlyFixedCredentialsHasNoRefreshingSupplier() {
     StsCredentials fixed = new StsCredentials("key", "secret", "token");
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)

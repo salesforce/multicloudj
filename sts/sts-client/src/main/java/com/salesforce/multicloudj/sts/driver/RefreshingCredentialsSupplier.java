@@ -77,7 +77,7 @@ import java.util.function.Supplier;
  * <p>Times are read from the system UTC clock, which is not monotonic. A backwards clock jump
  * extends how long credentials are served.
  */
-final class CredentialsRefresher implements Supplier<StsCredentials> {
+final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
 
   /** How long to wait before retrying a failed refresh. */
   static final Duration RETRY_SPACING = Duration.ofSeconds(10);
@@ -98,11 +98,11 @@ final class CredentialsRefresher implements Supplier<StsCredentials> {
   private volatile Snapshot snapshot;
   private volatile Failure lastFailure;
 
-  CredentialsRefresher(Supplier<StsCredentials> supplier, Duration refreshWaitTimeout) {
+  RefreshingCredentialsSupplier(Supplier<StsCredentials> supplier, Duration refreshWaitTimeout) {
     this(supplier, refreshWaitTimeout, Clock.systemUTC());
   }
 
-  CredentialsRefresher(
+  RefreshingCredentialsSupplier(
       Supplier<StsCredentials> supplier, Duration refreshWaitTimeout, Clock clock) {
     if (supplier == null) {
       throw new InvalidArgumentException("supplier must not be null");

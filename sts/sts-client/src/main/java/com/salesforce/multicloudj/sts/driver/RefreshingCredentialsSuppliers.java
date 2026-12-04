@@ -45,6 +45,6 @@ public final class RefreshingCredentialsSuppliers {
    */
   public static Supplier<StsCredentials> of(
       Supplier<StsCredentials> supplier, Duration refreshWaitTimeout) {
-    return new CredentialsRefresher(supplier, refreshWaitTimeout);
+    return new RefreshingCredentialsSupplier(supplier, refreshWaitTimeout);
   }
 }

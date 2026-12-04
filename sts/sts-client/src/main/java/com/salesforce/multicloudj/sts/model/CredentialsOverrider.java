@@ -39,7 +39,7 @@ public class CredentialsOverrider {
   protected Duration refreshWaitTimeout;
 
   @Getter(AccessLevel.NONE)
-  private final Supplier<StsCredentials> credentialsRefresher;
+  private final Supplier<StsCredentials> refreshingSupplier;
 
   public CredentialsOverrider(Builder builder) {
     this.type = builder.type;
@@ -49,7 +49,7 @@ public class CredentialsOverrider {
     this.webIdentityTokenSupplier = builder.webIdentityTokenSupplier;
     this.sessionName = builder.sessionName;
     this.refreshWaitTimeout = builder.refreshWaitTimeout;
-    this.credentialsRefresher =
+    this.refreshingSupplier =
         builder.sessionCredentialsSupplier == null
             ? null
             : RefreshingCredentialsSuppliers.of(
@@ -63,7 +63,7 @@ public class CredentialsOverrider {
    * Builder#withSessionCredentialsSupplier(Supplier)}.
    */
   public Supplier<StsCredentials> getSessionCredentialsSupplier() {
-    return credentialsRefresher;
+    return refreshingSupplier;
   }
 
   public static class Builder {
