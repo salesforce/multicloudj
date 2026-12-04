@@ -183,6 +183,55 @@ public class AwsSubscriptionTest {
   }
 
   @Test
+  void testIsRetryableForTransientSqsErrors() {
+    subscription = builder.build();
+
+    assertTrue(subscription.isRetryable(serviceException("ThrottlingException", 400)));
+    assertTrue(subscription.isRetryable(serviceException("InternalError", 500)));
+    assertTrue(subscription.isRetryable(serviceException("ServiceUnavailable", 503)));
+    assertTrue(
+        subscription.isRetryable(
+            SdkClientException.builder().message("Unable to execute HTTP request").build()));
+  }
+
+  @Test
+  void testIsRetryableForPermanentSqsErrors() {
+    subscription = builder.build();
+
+    assertFalse(subscription.isRetryable(serviceException("AccessDenied", 403)));
+    assertFalse(subscription.isRetryable(serviceException("QueueDoesNotExist", 400)));
+    assertFalse(subscription.isRetryable(new RuntimeException("unclassified")));
+    assertFalse(subscription.isRetryable(null));
+  }
+
+  @Test
+  void testTransientReceiveFailureDoesNotStopLaterReceives() {
+    subscription = builder.build();
+    when(mockSqsClient.receiveMessage(any(ReceiveMessageRequest.class)))
+        .thenThrow(serviceException("ServiceUnavailable", 503))
+        .thenReturn(
+            ReceiveMessageResponse.builder()
+                .messages(
+                    software.amazon.awssdk.services.sqs.model.Message.builder()
+                        .body("payload")
+                        .messageId("message-1")
+                        .receiptHandle("receipt-1")
+                        .build())
+                .build());
+
+    Message message = subscription.receive();
+
+    assertEquals("payload", new String(message.getBody(), StandardCharsets.UTF_8));
+  }
+
+  private static AwsServiceException serviceException(String errorCode, int statusCode) {
+    return AwsServiceException.builder()
+        .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).build())
+        .statusCode(statusCode)
+        .build();
+  }
+
+  @Test
   void testGetException_AwsServiceException_NoErrorDetails() {
     subscription = builder.build();
     AwsServiceException serviceException =

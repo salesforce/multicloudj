@@ -228,13 +228,17 @@ public class GcpSubscription extends AbstractSubscription<GcpSubscription> {
 
   @Override
   public boolean isRetryable(Throwable error) {
+    // gax marks an ApiException retryable only for the status codes the failed call retries
+    // (UNKNOWN, ABORTED, UNAVAILABLE and INTERNAL for pull, UNAVAILABLE for acknowledge). Deadline
+    // and quota errors are also transient for a long-lived subscription, so they are retryable too
+    // rather than stopping every later receive.
     if (error instanceof ApiException) {
-      ApiException apiException = (ApiException) error;
-      StatusCode.Code code = apiException.getStatusCode().getCode();
-      return code == StatusCode.Code.DEADLINE_EXCEEDED;
+      StatusCode.Code code = ((ApiException) error).getStatusCode().getCode();
+      if (code == StatusCode.Code.DEADLINE_EXCEEDED || code == StatusCode.Code.RESOURCE_EXHAUSTED) {
+        return true;
+      }
     }
-
-    return false;
+    return Boolean.TRUE.equals(GcpRetryClassifier.classify(error));
   }
 
   @Override

@@ -16,6 +16,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.api.gax.grpc.GrpcStatusCode;
 import com.google.api.gax.grpc.InstantiatingGrpcChannelProvider;
 import com.google.api.gax.retrying.RetrySettings;
 import com.google.api.gax.rpc.ApiException;
@@ -53,7 +54,9 @@ import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.ProxyDetector;
+import io.grpc.Status;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -933,18 +936,50 @@ public class GcpSubscriptionTest {
   }
 
   @Test
-  void testRetryCodesConfiguration() {
-    ApiException deadlineException = mock(ApiException.class);
-    StatusCode deadlineStatusCode = mock(StatusCode.class);
-    when(deadlineException.getStatusCode()).thenReturn(deadlineStatusCode);
-    when(deadlineStatusCode.getCode()).thenReturn(StatusCode.Code.DEADLINE_EXCEEDED);
-    assertTrue(subscription.isRetryable(deadlineException));
+  void testIsRetryableFollowsGaxRetryableFlag() {
+    assertTrue(subscription.isRetryable(apiException(Status.Code.UNAVAILABLE, true)));
+    assertFalse(subscription.isRetryable(apiException(Status.Code.PERMISSION_DENIED, false)));
+    assertFalse(subscription.isRetryable(apiException(Status.Code.NOT_FOUND, false)));
+  }
 
-    ApiException unavailableException = mock(ApiException.class);
-    StatusCode unavailableStatusCode = mock(StatusCode.class);
-    when(unavailableException.getStatusCode()).thenReturn(unavailableStatusCode);
-    when(unavailableStatusCode.getCode()).thenReturn(StatusCode.Code.UNAVAILABLE);
-    assertFalse(subscription.isRetryable(unavailableException));
+  @Test
+  void testIsRetryableTreatsQuotaAndDeadlineErrorsAsRetryable() {
+    assertTrue(subscription.isRetryable(apiException(Status.Code.RESOURCE_EXHAUSTED, false)));
+    assertTrue(subscription.isRetryable(apiException(Status.Code.DEADLINE_EXCEEDED, false)));
+  }
+
+  @Test
+  void testIsRetryableClassifiesWrappedApiException() {
+    assertTrue(
+        subscription.isRetryable(
+            new RuntimeException(apiException(Status.Code.UNAVAILABLE, true))));
+  }
+
+  @Test
+  void testTransientPullFailureDoesNotStopLaterReceives() {
+    UnaryCallable<PullRequest, PullResponse> mockCallable = mock(UnaryCallable.class);
+    when(mockSubscriptionAdminClient.pullCallable()).thenReturn(mockCallable);
+    when(mockCallable.call(any(PullRequest.class)))
+        .thenThrow(apiException(Status.Code.UNAVAILABLE, true))
+        .thenReturn(
+            PullResponse.newBuilder()
+                .addReceivedMessages(
+                    ReceivedMessage.newBuilder()
+                        .setAckId("ack-1")
+                        .setMessage(
+                            PubsubMessage.newBuilder()
+                                .setData(ByteString.copyFromUtf8("payload"))
+                                .build())
+                        .build())
+                .build());
+
+    Message message = subscription.receive();
+
+    assertEquals("payload", new String(message.getBody(), StandardCharsets.UTF_8));
+  }
+
+  private static ApiException apiException(Status.Code code, boolean retryable) {
+    return new ApiException(null, GrpcStatusCode.of(code), retryable);
   }
 
   @Test
