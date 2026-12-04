@@ -1,10 +1,11 @@
-package com.salesforce.multicloudj.sts.model;
+package com.salesforce.multicloudj.sts.driver;
 
 import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;

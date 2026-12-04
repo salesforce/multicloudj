@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.sts.model;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.sts.driver.RefreshingCredentialsSuppliers;
 import java.time.Duration;
 import java.util.function.Supplier;
 import lombok.AccessLevel;
@@ -38,7 +39,7 @@ public class CredentialsOverrider {
   protected Duration refreshWaitTimeout;
 
   @Getter(AccessLevel.NONE)
-  private final CredentialsRefresher credentialsRefresher;
+  private final Supplier<StsCredentials> credentialsRefresher;
 
   public CredentialsOverrider(Builder builder) {
     this.type = builder.type;
@@ -51,7 +52,7 @@ public class CredentialsOverrider {
     this.credentialsRefresher =
         builder.sessionCredentialsSupplier == null
             ? null
-            : new CredentialsRefresher(
+            : RefreshingCredentialsSuppliers.of(
                 builder.sessionCredentialsSupplier, builder.refreshWaitTimeout);
   }
 

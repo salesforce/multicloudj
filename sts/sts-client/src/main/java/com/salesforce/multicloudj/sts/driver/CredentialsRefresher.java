@@ -1,10 +1,11 @@
-package com.salesforce.multicloudj.sts.model;
+package com.salesforce.multicloudj.sts.driver;
 
 import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,8 +14,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
- * Keeps caller-supplied session credentials fresh for a supplier set on a {@link
- * CredentialsType#SESSION} override.
+ * Keeps caller-supplied session credentials fresh for a supplier set on a {@code SESSION}
+ * override.
  *
  * <p>Credentials are fetched lazily: the supplier is not called until the first {@link
  * #get()}. Each fetch produces an immutable snapshot holding the credentials, the time
