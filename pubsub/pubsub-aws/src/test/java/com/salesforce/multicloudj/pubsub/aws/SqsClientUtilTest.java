@@ -5,10 +5,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.same;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.salesforce.multicloudj.common.retries.RetryConfig;
+import java.net.URI;
 import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.http.SdkHttpClient;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
+import software.amazon.awssdk.http.apache.ProxyConfiguration;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.SqsClientBuilder;
@@ -59,5 +64,34 @@ public class SqsClientUtilTest {
     SqsClientUtil.buildSqsClient("us-east-1", null, null);
 
     verify(mockBuilder, never()).overrideConfiguration(any(ClientOverrideConfiguration.class));
+  }
+
+  @Test
+  void testBuildSqsClient_WithProxyEndpoint_SetsProxiedHttpClient() {
+    ApacheHttpClient.Builder httpClientBuilder = mock(ApacheHttpClient.Builder.class);
+    SdkHttpClient httpClient = mock(SdkHttpClient.class);
+    when(httpClientBuilder.proxyConfiguration(any(ProxyConfiguration.class)))
+        .thenReturn(httpClientBuilder);
+    when(httpClientBuilder.build()).thenReturn(httpClient);
+
+    try (MockedStatic<ApacheHttpClient> apacheStatic = mockStatic(ApacheHttpClient.class)) {
+      apacheStatic.when(ApacheHttpClient::builder).thenReturn(httpClientBuilder);
+
+      SqsClientUtil.buildSqsClient(
+          "us-east-1", null, URI.create("http://proxy.example.com:8080"), null, null);
+
+      ArgumentCaptor<ProxyConfiguration> captor = ArgumentCaptor.forClass(ProxyConfiguration.class);
+      verify(httpClientBuilder).proxyConfiguration(captor.capture());
+      assertEquals("proxy.example.com", captor.getValue().host());
+      assertEquals(8080, captor.getValue().port());
+      verify(mockBuilder).httpClient(same(httpClient));
+    }
+  }
+
+  @Test
+  void testBuildSqsClient_WithoutProxyEndpoint_KeepsDefaultHttpClient() {
+    SqsClientUtil.buildSqsClient("us-east-1", null, null, null, null);
+
+    verify(mockBuilder, never()).httpClient(any(SdkHttpClient.class));
   }
 }
