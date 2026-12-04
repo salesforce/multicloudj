@@ -1,5 +1,5 @@
 {
-  "id" : "a09bc39e-e323-4db4-9612-bf459cb1f479",
+  "id" : "49f8233b-5ac0-46c3-8f4d-8da1963fc31f",
   "name" : "GcpBlobStoreIT_testTagging_withObjectLock-GET-7",
   "request" : {
     "urlPath" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock",
@@ -19,23 +19,24 @@
   },
   "response" : {
     "status" : 200,
-    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/blob-for-tagging-objectlock/1784554987882405\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock?generation=1784554987882405&alt=media\",\n  \"name\": \"conformance-tests/blob-for-tagging-objectlock\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1784554987882405\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"34\",\n  \"md5Hash\": \"fhoYDt3ji+s3dJJLcNy/xw==\",\n  \"crc32c\": \"Np37Cg==\",\n  \"etag\": \"CKWPirGx4ZUDEAE=\",\n  \"timeCreated\": \"2026-07-20T13:43:07.955Z\",\n  \"updated\": \"2026-07-20T13:43:07.955Z\",\n  \"timeStorageClassUpdated\": \"2026-07-20T13:43:07.955Z\",\n  \"timeFinalized\": \"2026-07-20T13:43:07.955Z\",\n  \"metadata\": {\n    \"gcp-tag-tag1\": \"value1\"\n  }\n}\n",
+    "body" : "{\n  \"kind\": \"storage#object\",\n  \"id\": \"substrate-sdk-gcp-poc1-test-bucket-versioned/conformance-tests/blob-for-tagging-objectlock/1796235455682626\",\n  \"selfLink\": \"https://www.googleapis.com/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock\",\n  \"mediaLink\": \"https://storage.googleapis.com/download/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket-versioned/o/conformance-tests%2Fblob-for-tagging-objectlock?generation=1796235455682626&alt=media\",\n  \"name\": \"conformance-tests/blob-for-tagging-objectlock\",\n  \"bucket\": \"substrate-sdk-gcp-poc1-test-bucket-versioned\",\n  \"generation\": \"1796235455682626\",\n  \"metageneration\": \"1\",\n  \"contentType\": \"application/octet-stream\",\n  \"storageClass\": \"STANDARD\",\n  \"size\": \"34\",\n  \"md5Hash\": \"fhoYDt3ji+s3dJJLcNy/xw==\",\n  \"crc32c\": \"Np37Cg==\",\n  \"etag\": \"CMKwk8KqtZgDEAE=\",\n  \"timeCreated\": \"2026-12-02T18:17:35.745Z\",\n  \"updated\": \"2026-12-02T18:17:35.745Z\",\n  \"timeStorageClassUpdated\": \"2026-12-02T18:17:35.745Z\",\n  \"timeFinalized\": \"2026-12-02T18:17:35.745Z\",\n  \"metadata\": {\n    \"gcp-tag-tag1\": \"value1\"\n  }\n}\n",
     "headers" : {
       "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
       "Server" : "UploadServer",
       "Cache-Control" : "private, max-age=0, must-revalidate, no-transform",
-      "ETag" : "CKWPirGx4ZUDEAE=",
-      "X-GUploader-UploadID" : "AKhXX7J_TtiPqdLMbzplA5fvVKPakWzFU6wWBxGKkGSI0tw2d-JlXCPi_8EanUo-EA4dPOD0",
+      "ETag" : "CMKwk8KqtZgDEAE=",
+      "X-GUploader-UploadID" : "AFy3sg0LPo08GfIPlCDACIxUgnWDk-n-N91EfZ3G8980aqe7pQxMli4LuuGqmivAVaFMQ__D",
       "Vary" : [ "Origin", "X-Origin" ],
-      "Expires" : "Mon, 20 Jul 2026 13:43:08 GMT",
-      "Date" : "Mon, 20 Jul 2026 13:43:08 GMT",
+      "Expires" : "Wed, 02 Dec 2026 18:17:36 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a237f9ee06",
+      "Date" : "Wed, 02 Dec 2026 18:17:36 GMT",
       "Content-Type" : "application/json; charset=UTF-8"
     }
   },
-  "uuid" : "a09bc39e-e323-4db4-9612-bf459cb1f479",
+  "uuid" : "49f8233b-5ac0-46c3-8f4d-8da1963fc31f",
   "persistent" : true,
   "scenarioName" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-blob-for-tagging-objectlock",
   "requiredScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-blob-for-tagging-objectlock-2",
   "newScenarioState" : "scenario-1-storage-v1-b-substrate-sdk-gcp-poc1-test-bucket-versioned-o-conformance-tests-blob-for-tagging-objectlock-3",
-  "insertionIndex" : 1434
+  "insertionIndex" : 1550
 }
