@@ -9,12 +9,12 @@ import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
 
 /**
- * An {@link AwsCredentialsProvider} that serves credentials from a supplier that applies the
- * refresh policy.
+ * An {@link AwsCredentialsProvider} that serves credentials from a refreshing supplier, normally
+ * the one returned by {@code CredentialsOverrider#getSessionCredentialsSupplier}.
  *
- * <p>The AWS SDK resolves credentials on every API call and does not cache them for a plain {@link
- * AwsCredentialsProvider}, so this provider asks the supplier on every call. Caching, refresh
- * timing and failure handling are the supplier's responsibility.
+ * <p>The AWS SDK resolves credentials from a plain {@link AwsCredentialsProvider} on every request,
+ * so this provider asks the refreshing supplier on every call. Caching, refresh timing and failure
+ * handling are the refreshing supplier's responsibility.
  */
 public class RefreshableSessionCredentialsProvider implements AwsCredentialsProvider {
   private final Supplier<StsCredentials> credentialsSupplier;
@@ -43,6 +43,7 @@ public class RefreshableSessionCredentialsProvider implements AwsCredentialsProv
    * token that AWS request signing needs are all non-blank. The AWS SDK only rejects null values,
    * so blank values would otherwise be used to sign requests.
    *
+   * @param credentials the credentials returned by a refreshing supplier; must not be null
    * @throws UnAuthorizedException naming the missing field, never its value
    */
   public static StsCredentials requireSigningFields(StsCredentials credentials) {

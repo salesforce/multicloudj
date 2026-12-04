@@ -57,10 +57,11 @@ public class CredentialsOverrider {
   }
 
   /**
-   * Returns the supplier of session credentials, or null when fixed credentials were given.
-   * Calling it returns current credentials and applies the configured refresh policy, so it never
-   * bypasses the cache. It is not the function passed to {@link
-   * Builder#withSessionCredentialsSupplier(Supplier)}.
+   * Returns the refreshing supplier that wraps the user's supplier, or null when fixed credentials
+   * were given. Each call returns credentials that are valid now and calls the user's supplier only
+   * when a refresh is due. It is not the supplier passed to {@link
+   * Builder#withSessionCredentialsSupplier(Supplier)}, and calling it never bypasses the refresh
+   * policy.
    */
   public Supplier<StsCredentials> getSessionCredentialsSupplier() {
     return refreshingSupplier;
@@ -106,17 +107,17 @@ public class CredentialsOverrider {
     }
 
     /**
-     * Sets the supplier that returns fresh session credentials, as an alternative to fixed
+     * Sets the user's supplier that returns fresh session credentials, as an alternative to fixed
      * credentials. Only valid for {@link CredentialsType#SESSION}, it cannot be combined with
      * {@link #withSessionCredentials(StsCredentials)}.
      *
      * <p>The returned credentials must carry a non-blank security token and an expiration in the
      * future; the SDK refreshes them after 80% of their remaining lifetime and never uses them at
-     * or after the expiration. The access key id and
-     * secret are passed through unchanged, and each provider validates the values it uses. A result
-     * without a security token counts as a failed fetch, and the previous credentials stay in use.
-     * A supplier that knows when the credentials expire should set {@link
-     * StsCredentials#getExpiration()}.
+     * or after the expiration. The access key id and secret are passed through unchanged, and each
+     * provider validates the values it uses. A result without a security token counts as a failed
+     * fetch; the previous credentials stay in use only while they are servable. A supplier whose
+     * credentials do not expire should return the instant at which it wants to be asked again as
+     * the expiration.
      *
      * <p>The supplier chooses how its failures are reported. A {@code SubstrateSdkException} it
      * throws reaches the caller as is, so the supplier picks the type and retryable flag, for
@@ -135,13 +136,13 @@ public class CredentialsOverrider {
     }
 
     /**
-     * Sets how long a caller that has no usable credentials waits for a refresh that another caller
-     * is already running before failing with a retryable {@code DeadlineExceededException}. It
-     * bounds the wait for an in-flight refresh, not the supplier itself: the supplier is never
-     * interrupted and the caller running it waits as long as it takes, so the supplier should
-     * enforce its own I/O timeouts. Callers that still hold servable credentials are never delayed.
-     * Defaults to 30 seconds and must be positive. Only valid together with {@link
-     * #withSessionCredentialsSupplier(Supplier)}.
+     * Sets how long a caller that has no servable credentials waits for a refresh that another
+     * caller is already running before failing with a retryable {@code DeadlineExceededException}.
+     * It bounds the wait for an in-flight refresh, not the user's supplier: that supplier is never
+     * interrupted and the caller running it waits as long as it takes, so it should enforce its own
+     * I/O timeouts. Callers that still hold servable credentials are never delayed by another
+     * caller's refresh. Defaults to 30 seconds and must be positive. Only valid together with
+     * {@link #withSessionCredentialsSupplier(Supplier)}.
      */
     public Builder withRefreshWaitTimeout(Duration refreshWaitTimeout) {
       this.refreshWaitTimeout = refreshWaitTimeout;

@@ -14,8 +14,9 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
- * Keeps caller-supplied session credentials fresh for a supplier set on a {@code SESSION}
- * override.
+ * A {@link Supplier} of session credentials that wraps the user's supplier and applies the refresh
+ * policy. In this class, "the supplier" always means the user's supplier that is wrapped, and this
+ * class is the refreshing supplier.
  *
  * <p>Credentials are fetched lazily: the supplier is not called until the first {@link
  * #get()}. Each fetch produces an immutable snapshot holding the credentials, the time
@@ -28,9 +29,10 @@ import java.util.function.Supplier;
  * never served at or after the expiration. A supplier whose credentials do not expire should
  * report the instant at which it wants to be asked again, which then also acts as the hard cutoff.
  *
- * <p>A successful refresh is never followed by another sooner than one second, so credentials with
- * a very short remaining lifetime do not make every caller call the supplier while they are still
- * servable. This does not extend how long the credentials are served.
+ * <p>A successful refresh is never followed by another sooner than one second, or sooner than the
+ * expiration if that comes first, so credentials with a very short remaining lifetime do not make
+ * every caller call the supplier while they are still servable. This does not extend how long the
+ * credentials are served.
  *
  * <p>The credentials returned by {@link #get()} are a copy, made from a single read of the values
  * of the supplier's result, so later changes to the supplier's object are not served.
@@ -58,7 +60,8 @@ import java.util.function.Supplier;
  * fetch that is thrown as a non-retryable {@link UnAuthorizedException} and is never cached.
  *
  * <p>Supplier contract: the supplier may be called from any thread, may perform blocking I/O, and
- * should be safe to call repeatedly. At most one call is in flight at a time. It must return a
+ * should be safe to call repeatedly. At most one call is in flight at a time, except for a
+ * reentrant call on the same thread, which is not supported. It must return a
  * non-blank security token and an expiration in the future. The access key id and secret are passed
  * through unchanged, and each provider validates the values it uses.
  *
@@ -66,8 +69,8 @@ import java.util.function.Supplier;
  * as it runs, so suppliers should enforce their own I/O timeouts. Callers that find no servable
  * credentials while a call is in flight wait at most the refresh wait timeout and then fail with a
  * retryable {@link DeadlineExceededException}; a wait that is interrupted fails with a
- * non-retryable one. Callers that still hold servable credentials are never delayed. A timed-out
- * wait is not a failed fetch and is not remembered.
+ * non-retryable one. Callers that still hold servable credentials are never delayed by another
+ * caller's refresh. A timed-out wait is not a failed fetch and is not remembered.
  *
  * <p>The supplier must not call back into a client built from the same overrider: the lock is
  * reentrant, so such a call recurses instead of waiting. Any {@link Exception} the supplier throws

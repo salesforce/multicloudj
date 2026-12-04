@@ -25,10 +25,11 @@ import org.slf4j.LoggerFactory;
  * are refreshed by the SDK.
  *
  * <p>Session credentials are short lived. A client built from a fixed set of them stops working
- * when they expire, so the application would have to rebuild the client before every expiry.
- * A {@link CredentialsType#SESSION} override with a supplier removes that burden: the application
+ * when they expire, so the application would have to rebuild the client before every expiry. A
+ * {@link CredentialsType#SESSION} override with a supplier removes that burden: the application
  * supplies a function that obtains fresh credentials from wherever they are issued, and the SDK
- * calls it on a schedule. The client is built once and lives for the whole application lifetime.
+ * calls it when the credentials need refreshing. The client is built once and lives for the whole
+ * application lifetime.
  *
  * <p>The provider, region and bucket come from configuration like the other blob examples (see
  * {@code examples.properties}). This example adds these keys, each also settable as a system
@@ -92,7 +93,7 @@ public class RefreshableSession {
     } catch (SubstrateSdkException e) {
       // While the external source is unavailable the SDK keeps serving the last credentials it
       // obtained until their expiration. After that calls fail, and after a failed attempt
-      // the SDK waits a short back-off before calling the supplier again.
+      // the SDK waits a short back-off before calling your supplier again.
       // The supplier chooses how its failure is reported: a SubstrateSdkException it throws reaches
       // the caller as is, and any other exception arrives as an UnknownException. Provider SDKs
       // may wrap it, so the type seen here can differ from what the supplier threw.

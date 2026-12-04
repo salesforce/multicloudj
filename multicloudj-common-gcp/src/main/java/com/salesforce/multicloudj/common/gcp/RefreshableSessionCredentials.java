@@ -4,6 +4,7 @@ import com.google.auth.RequestMetadataCallback;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.io.IOException;
@@ -19,38 +20,40 @@ import java.util.function.Supplier;
 
 /**
  * {@link GoogleCredentials} that serve the security token of the credentials returned by a
- * supplier as the OAuth2 bearer token. The supplier applies the refresh policy: it owns all caching
- * and timing.
+ * refreshing supplier as the OAuth2 bearer token. The refreshing supplier, normally the one
+ * returned by {@code CredentialsOverrider#getSessionCredentialsSupplier}, owns all caching and
+ * timing.
  *
  * <p>The Google auth library caches the access token it last saw and only asks for a new one when
  * that token's expiration is near, and it treats a token without an expiration as valid forever,
- * so its cache cannot follow the supplier's schedule. These credentials therefore never serve
- * request metadata from that cache. Every request-metadata call asks the supplier for the current
- * credentials, which is cheap while they are fresh.
+ * so the library's token cache cannot follow the refreshing supplier's schedule. These credentials
+ * therefore never serve request metadata from that cache. Every request-metadata call asks the
+ * refreshing supplier for the current credentials, which is cheap while they are fresh.
  *
  * <p>The cached token returned by {@link #getAccessToken()} is only updated by {@link #refresh()}
  * and {@link #refreshIfExpired()}, so callers that read it directly must call {@link
- * #refreshIfExpired()} first. Here {@link #refreshIfExpired()} always re-reads the supplier.
+ * #refreshIfExpired()} first. Here {@link #refreshIfExpired()} always asks the refreshing supplier
+ * again.
  *
  * <p>Only the security token is used. The access key id and secret of the supplied credentials are
- * ignored. A blank security token is rejected: a supplier built from a credentials overrider fails
- * the fetch with an {@link com.salesforce.multicloudj.common.exceptions.UnAuthorizedException}
- * before the token reaches these credentials, and a plain supplier given directly to this class
- * is rejected with an {@link InvalidArgumentException}.
+ * ignored. A blank security token is rejected: a refreshing supplier built from a credentials
+ * overrider fails the fetch with an {@link UnAuthorizedException} before the token reaches these
+ * credentials, and any other supplier given directly to this class is rejected with an {@link
+ * InvalidArgumentException}.
  *
- * <p>Failures from the supplier, such as an unavailable credentials source, propagate unchanged
- * from the synchronous methods and are delivered through {@link RequestMetadataCallback#onFailure}
- * by the asynchronous one. The first call performs the first fetch, so the credentials source is
- * called by whichever client first asks for request metadata. Some clients do this while they are
- * being built.
+ * <p>Failures from the refreshing supplier, such as an unavailable user's supplier, propagate
+ * unchanged from the synchronous methods and are delivered through {@link
+ * RequestMetadataCallback#onFailure} by the asynchronous one. The first call performs the first
+ * fetch, so the user's supplier is called by whichever client first asks for request metadata. Some
+ * clients do this while they are being built.
  *
  * <p>The library's copy methods that return the same instance ({@code createScoped}, {@code
  * createDelegated}, {@code createWithCustomRetryStrategy}) keep the supplier. The ones that would
  * build plain credentials from the cached token ({@code createWithQuotaProject}, {@code
  * toBuilder}) throw {@link UnSupportedOperationException} instead of silently dropping it.
  *
- * <p>Instances are thread-safe. Several instances may share one supplier and then share its
- * cache.
+ * <p>Instances are thread-safe. Several instances may share one refreshing supplier and then share
+ * its refresh state.
  */
 public class RefreshableSessionCredentials extends GoogleCredentials {
 
@@ -73,8 +76,8 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
   }
 
   /**
-   * Delivers the metadata on the supplied executor when there is one, because a refresh may call a
-   * supplier that blocks and callers such as gRPC must not be blocked.
+   * Delivers the metadata on the given executor when there is one, because a refresh may call the
+   * user's supplier, which may block, and callers such as gRPC must not be blocked.
    */
   @Override
   public void getRequestMetadata(
@@ -91,8 +94,8 @@ public class RefreshableSessionCredentials extends GoogleCredentials {
   }
 
   /**
-   * Forces the cached token to be replaced with the supplier's current credentials, because the
-   * library's own freshness check cannot see the supplier's schedule.
+   * Forces the cached token to be replaced with the refreshing supplier's current credentials,
+   * because the library's own freshness check cannot see the refreshing supplier's schedule.
    */
   @Override
   public void refreshIfExpired() throws IOException {
