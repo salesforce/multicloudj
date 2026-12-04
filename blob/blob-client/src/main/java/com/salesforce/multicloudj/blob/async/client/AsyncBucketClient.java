@@ -33,6 +33,7 @@ import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.FailedPreconditionException;
 import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsException;
 import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.observability.MultiCloudJLogger;
 import com.salesforce.multicloudj.common.observability.OperationContext;
@@ -455,13 +456,22 @@ public class AsyncBucketClient implements AutoCloseable {
    *
    * <p>{@code expiration-days} is a reserved tag key. Setting it with a positive integer
    * value marks the object as eligible for lifecycle-based expiration, where the value is
-   * the number of days from the object's creation time after which it should expire. The
+   * the number of days from the object's original creation time after which it should expire. The
    * SDK only classifies the object; the actual deletion is performed by a bucket lifecycle
    * rule that must be configured separately.
    *
-   * <p>Once an object has been marked, the expiration can only be moved to a later time.
-   * Lowering the value or removing the tag does not retract an expiration that was already
-   * scheduled; only extending it to a later date takes effect.
+   * <p>Replacing the reserved tag updates the expiration marker. Omitting it or setting a
+   * non-positive or non-numeric value removes the expiration classification. An underlying
+   * expiration marker may be postponed to a far-future timestamp when it cannot be removed.
+   * Other bucket lifecycle rules remain applicable. Updating the marker may rewrite the object,
+   * creating a new version with a new creation time and requiring permission to replace it.
+   * A rewrite removes its source version after completion. If source cleanup fails, the operation
+   * reports the failure even though the replacement may already exist. The expiration anchor
+   * remains the original creation time across such replacements.
+   *
+   * <p>Rewriting object data may incur operation, data retrieval, and early-deletion charges,
+   * including charges for minimum storage duration. The new creation time also restarts lifecycle
+   * conditions based on object age, such as storage class transitions or deletion.
    */
   public CompletableFuture<Void> setTags(String key, Map<String, String> tags) {
     return multiCloudJLogger.traceAsyncOperation(
@@ -469,6 +479,30 @@ public class AsyncBucketClient implements AutoCloseable {
         bucketAttrs(),
         null,
         ctx -> blobStore.setTags(key, tags).exceptionally(this::handleException));
+  }
+
+  /**
+   * Removes all tags from a blob. Succeeds if the blob has no tags.
+   *
+   * <p>Removing the reserved {@code expiration-days} tag removes its expiration classification.
+   * An underlying expiration marker may be postponed to a far-future timestamp when it cannot be
+   * removed. Other bucket lifecycle rules remain applicable.
+   *
+   * <p>Re-enabling expiration afterward may require rewriting data. Such replacement may incur
+   * operation, data retrieval, and early-deletion charges and restart lifecycle conditions based
+   * on object age; see {@link #setTags(String, Map)}.
+   *
+   * @param key Name of the blob whose tags are to be removed
+   * @return A future that completes when the tags have been removed
+   * @throws ResourceNotFoundException through exceptional completion of the returned future if the
+   *     blob does not exist
+   */
+  public CompletableFuture<Void> deleteTags(String key) {
+    return multiCloudJLogger.traceAsyncOperation(
+        BlobSpanNames.DELETE_TAGS,
+        bucketAttrs(),
+        null,
+        ctx -> blobStore.deleteTags(key).exceptionally(this::handleException));
   }
 
   /**
