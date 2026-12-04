@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.blob.driver;
 
 import com.salesforce.multicloudj.common.exceptions.BatchOperationException;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.provider.Provider;
 import com.salesforce.multicloudj.common.service.SdkService;
 import java.io.File;
@@ -246,6 +247,14 @@ public interface BlobStore extends SdkService, Provider {
    * @param tags The tags to set
    */
   void setTags(String key, Map<String, String> tags);
+
+  /**
+   * Removes all tags from a blob. Succeeds if the blob has no tags.
+   *
+   * @param key Name of the blob whose tags are to be removed
+   * @throws ResourceNotFoundException if the blob does not exist
+   */
+  void deleteTags(String key);
 
   /**
    * Generates a presigned URL for uploading/downloading blobs

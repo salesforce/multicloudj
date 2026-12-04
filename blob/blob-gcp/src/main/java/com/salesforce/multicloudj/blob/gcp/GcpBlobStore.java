@@ -118,6 +118,7 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -161,6 +162,8 @@ public class GcpBlobStore extends AbstractBlobStore {
   private final boolean singleRequestUploadEnabled;
   private final GcpAccessTokenSigner accessTokenSigner = new GcpAccessTokenSigner();
   private static final String TAG_PREFIX = "gcp-tag-";
+  private static final OffsetDateTime DISABLED_EXPIRATION =
+      OffsetDateTime.parse("2100-01-01T00:00:00Z");
   private static final String RESPONSE_CONTENT_DISPOSITION = "response-content-disposition";
 
   public GcpBlobStore() {
@@ -1060,10 +1063,83 @@ public class GcpBlobStore extends AbstractBlobStore {
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
+  /**
+   * Stores logical tags in metadata and translates expiration-days into Custom-Time.
+   *
+   * <p>GCS lifecycle rules cannot match these metadata tags, and Custom-Time cannot be decreased
+   * by a metadata update. An earlier expiration therefore requires a server-side rewrite; the
+   * original expiration anchor is preserved separately.
+   *
+   * <p>A rewrite incurs a Class A operation charge and may incur retrieval and early-deletion
+   * charges. Minimum storage durations are 30 days for Nearline, 90 for Coldline, and 365 for
+   * Archive. Its new creation time also restarts lifecycle conditions based on object age,
+   * including storage class transitions and deletion.
+   *
+   * @see <a href="https://cloud.google.com/storage/pricing">Cloud Storage pricing</a>
+   */
   @Override
   protected void doSetTags(String key, Map<String, String> tags) {
     Blob blob = getRequiredBlob(transformer.toBlobId(key, null));
-    storage.update(toTagUpdate(blob, tags));
+    updateTags(blob, tags);
+  }
+
+  /**
+   * Removes tag metadata and postpones the expiration marker with a metadata update. Re-enabling
+   * expiration through setTags may require a rewrite, incurring operation, retrieval, and
+   * early-deletion charges and restarting lifecycle conditions based on object age; see
+   * {@link #doSetTags(String, Map)}.
+   */
+  @Override
+  protected void doDeleteTags(String key) {
+    Blob blob = getRequiredBlob(transformer.toBlobId(key, null));
+    Map<String, String> metadata = blob.getMetadata();
+    if (metadata == null || metadata.keySet().stream().noneMatch(k -> k.startsWith(TAG_PREFIX))) {
+      return;
+    }
+    updateTags(blob, Collections.emptyMap());
+  }
+
+  private void updateTags(Blob blob, Map<String, String> tags) {
+    BlobInfo updated = toTagUpdate(blob, tags);
+    OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
+    OffsetDateTime requested = updated.getCustomTimeOffsetDateTime();
+    if (existing != null && requested != null && requested.isBefore(existing)) {
+      // GCS rejects decreasing Custom-Time in a metadata update. A guarded server-side rewrite
+      // preserves the content and writable metadata while creating a new object generation.
+      Map<String, String> metadata = new HashMap<>(updated.getMetadata());
+      metadata.values().removeIf(Objects::isNull);
+      BlobInfo target =
+          updated.toBuilder()
+              .setBlobId(BlobId.of(blob.getBucket(), blob.getName()))
+              .setMetadata(metadata)
+              .build();
+      List<Storage.BlobTargetOption> options = new ArrayList<>();
+      options.add(Storage.BlobTargetOption.generationMatch(blob.getGeneration()));
+      options.add(Storage.BlobTargetOption.metagenerationMatch(blob.getMetageneration()));
+      if (blob.getKmsKeyName() != null) {
+        options.add(Storage.BlobTargetOption.kmsKeyName(blob.getKmsKeyName()));
+      }
+      storage
+          .copy(
+              Storage.CopyRequest.newBuilder()
+                  .setSource(blob.getBlobId())
+                  .setSourceOptions(
+                      Storage.BlobSourceOption.metagenerationMatch(blob.getMetageneration()))
+                  .setTarget(target, options)
+                  .build())
+          .getResult();
+      // Versioned buckets retain the source after replacement. Delete only that generation,
+      // after the rewrite completes; an already absent source is a successful cleanup.
+      storage.delete(
+          blob.getBlobId(),
+          Storage.BlobSourceOption.generationMatch(blob.getGeneration()),
+          Storage.BlobSourceOption.metagenerationMatch(blob.getMetageneration()));
+    } else {
+      storage.update(
+          updated,
+          Storage.BlobTargetOption.generationMatch(),
+          Storage.BlobTargetOption.metagenerationMatch());
+    }
   }
 
   private BlobInfo toTagUpdate(Blob blob, Map<String, String> tags) {
@@ -1085,33 +1161,52 @@ public class GcpBlobStore extends AbstractBlobStore {
       tags.forEach((tagName, tagValue) -> metadata.put(TAG_PREFIX + tagName, tagValue));
     }
 
-    Blob.Builder builder = blob.toBuilder().setMetadata(metadata);
+    Blob.Builder builder = blob.toBuilder();
 
-    // setTags replaces the full tag set, so reconcile the lifecycle-expiration marker when the
-    // reserved tag now carries a positive day count. The tag value is the number of days the object
-    // should live measured from its creation time, so the custom time anchors to creation and the
-    // daysSinceCustomTime bucket rule expires the object that many days after it was created.
-    // The Cloud Storage custom time can only be moved to a later point in time once set: it cannot
-    // be unset or brought earlier without rewriting the object. We therefore only stamp when this
-    // extends the eligibility date, and we never attempt to clear it. Consequently removing the
-    // reserved tag does not retract an expiration that was already scheduled.
+    // Expiration uses the original creation time even when a rewrite changes the generation.
     Integer expirationDays =
         tags != null
             ? GcpTransformer.parseExpirationDays(
                 tags.get(GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY))
             : null;
     if (expirationDays != null) {
-      OffsetDateTime creationTime = blob.getCreateTimeOffsetDateTime();
-      OffsetDateTime anchor =
-          creationTime != null ? creationTime : OffsetDateTime.now(ZoneOffset.UTC);
+      OffsetDateTime anchor = expirationAnchor(blob);
       OffsetDateTime expiry = anchor.plusDays(expirationDays);
+      builder.setCustomTimeOffsetDateTime(expiry);
       OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
-      if (existing == null || expiry.isAfter(existing)) {
-        builder.setCustomTimeOffsetDateTime(expiry);
+      if (existing != null && expiry.isBefore(existing)) {
+        // Non-tag metadata survives tag deletion and preserves the anchor across rewrites.
+        metadata.put(GcpTransformer.EXPIRATION_ANCHOR_METADATA_KEY, anchor.toString());
+      }
+    } else if (blob.getMetadata() != null
+        && GcpTransformer.parseExpirationDays(
+                blob.getMetadata().get(TAG_PREFIX + GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY))
+            != null) {
+      // A metadata update cannot clear Custom-Time. Postpone only an SDK expiration marker;
+      // unrelated Custom-Time values and deadlines already beyond the sentinel are preserved.
+      OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
+      if (existing != null && existing.isBefore(DISABLED_EXPIRATION)) {
+        builder.setCustomTimeOffsetDateTime(DISABLED_EXPIRATION);
       }
     }
 
-    return builder.build();
+    return builder.setMetadata(metadata).build();
+  }
+
+  private OffsetDateTime expirationAnchor(Blob blob) {
+    String stored =
+        blob.getMetadata() != null
+            ? blob.getMetadata().get(GcpTransformer.EXPIRATION_ANCHOR_METADATA_KEY)
+            : null;
+    if (stored != null) {
+      try {
+        return OffsetDateTime.parse(stored);
+      } catch (DateTimeParseException ignored) {
+        // Unparseable metadata cannot supply an anchor; a rewrite will persist a valid timestamp.
+      }
+    }
+    OffsetDateTime creationTime = blob.getCreateTimeOffsetDateTime();
+    return creationTime != null ? creationTime : OffsetDateTime.now(ZoneOffset.UTC);
   }
 
   @Override

@@ -1114,6 +1114,18 @@ class GcpTransformerTest {
   }
 
   @Test
+  void testToBlobMetadata_HidesInternalExpirationAnchor() {
+    Map<String, String> stored =
+        Map.of("owner", "alice", "multicloudj-expiration-anchor", "2026-01-01T00:00Z");
+    when(mockBlob.getMetadata()).thenReturn(stored);
+
+    BlobMetadata result = transformer.toBlobMetadata(mockBlob);
+
+    assertEquals(Map.of("owner", "alice"), result.getMetadata());
+    assertEquals("2026-01-01T00:00Z", stored.get("multicloudj-expiration-anchor"));
+  }
+
+  @Test
   void testToBlobMetadata_populatesCrc32cChecksum() {
     when(mockBlob.getName()).thenReturn(TEST_KEY);
     when(mockBlob.getCrc32c()).thenReturn("abc123==");
