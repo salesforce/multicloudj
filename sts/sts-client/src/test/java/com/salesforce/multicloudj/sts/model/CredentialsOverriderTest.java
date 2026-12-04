@@ -1,9 +1,19 @@
 package com.salesforce.multicloudj.sts.model;
 
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class CredentialsOverriderTest {
+  private static final Instant EXPIRATION = Instant.parse("2030-01-01T00:00:00Z");
+
+  private static StsCredentials suppliedCredentials() {
+    return new StsCredentials("key", "secret", "token", EXPIRATION);
+  }
+
   @Test
   public void testCredentialsOverriderBuilderWithProvidedValues() {
     StsCredentials stsCredentials = new StsCredentials("key", "secret", "token");
@@ -71,4 +81,170 @@ public class CredentialsOverriderTest {
     Assertions.assertEquals("webSession", credentialsOverrider.getSessionName());
     Assertions.assertEquals(3600, credentialsOverrider.getDurationSeconds());
   }
+
+  @Test
+  public void testSessionWithSupplier() {
+    Instant expiration = Instant.parse("2030-01-01T00:00:00Z");
+    StsCredentials credentials = new StsCredentials("key", "secret", "token", expiration);
+    Supplier<StsCredentials> supplier = () -> credentials;
+    CredentialsOverrider credentialsOverrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(supplier)
+            .build();
+    Assertions.assertEquals(CredentialsType.SESSION, credentialsOverrider.getType());
+    Assertions.assertNotNull(credentialsOverrider.getSessionCredentialsSupplier());
+    StsCredentials served = credentialsOverrider.getSessionCredentialsSupplier().get();
+    Assertions.assertEquals("key", served.getAccessKeyId());
+    Assertions.assertEquals("secret", served.getAccessKeySecret());
+    Assertions.assertEquals("token", served.getSecurityToken());
+    Assertions.assertEquals(expiration, served.getExpiration());
+    Assertions.assertNull(credentialsOverrider.getSessionCredentials());
+  }
+
+  @Test
+  public void testSessionSupplierWithFixedCredentialsIsRejected() {
+    CredentialsOverrider.Builder builder =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentials(new StsCredentials("key", "secret", "token"))
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials);
+    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
+  }
+
+  @Test
+  public void testSupplierOnANonSessionTypeIsRejected() {
+    for (CredentialsType type :
+        new CredentialsType[] {
+          CredentialsType.ASSUME_ROLE, CredentialsType.ASSUME_ROLE_WEB_IDENTITY
+        }) {
+      CredentialsOverrider.Builder builder =
+          new CredentialsOverrider.Builder(type)
+              .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials);
+      Assertions.assertThrows(InvalidArgumentException.class, builder::build, type.name());
+    }
+  }
+
+  @Test
+  public void testSessionWithSupplierAndRefreshWaitTimeout() {
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials)
+            .withRefreshWaitTimeout(Duration.ofSeconds(5))
+            .build();
+    Assertions.assertEquals(Duration.ofSeconds(5), overrider.getRefreshWaitTimeout());
+  }
+
+  @Test
+  public void testSessionRefreshWaitTimeoutIsOptional() {
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials)
+            .build();
+    Assertions.assertNull(overrider.getRefreshWaitTimeout());
+  }
+
+  @Test
+  public void testRefreshWaitTimeoutWithoutSupplierIsRejected() {
+    CredentialsOverrider.Builder builder =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withRefreshWaitTimeout(Duration.ofSeconds(5));
+    Assertions.assertThrows(InvalidArgumentException.class, builder::build);
+  }
+
+  @Test
+  public void testRefreshWaitTimeoutOnANonSessionTypeIsRejected() {
+    for (CredentialsType type :
+        new CredentialsType[] {
+          CredentialsType.ASSUME_ROLE, CredentialsType.ASSUME_ROLE_WEB_IDENTITY
+        }) {
+      CredentialsOverrider.Builder builder =
+          new CredentialsOverrider.Builder(type).withRefreshWaitTimeout(Duration.ofSeconds(5));
+      Assertions.assertThrows(InvalidArgumentException.class, builder::build, type.name());
+    }
+  }
+
+  @Test
+  public void testNonPositiveRefreshWaitTimeoutIsRejected() {
+    for (Duration timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1)}) {
+      CredentialsOverrider.Builder builder =
+          new CredentialsOverrider.Builder(CredentialsType.SESSION)
+              .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials)
+              .withRefreshWaitTimeout(timeout);
+      Assertions.assertThrows(InvalidArgumentException.class, builder::build, timeout.toString());
+    }
+  }
+
+  @Test
+  public void testSessionWithNeitherFixedCredentialsNorSupplierIsStillAccepted() {
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION).build();
+
+    Assertions.assertEquals(CredentialsType.SESSION, overrider.getType());
+    Assertions.assertNull(overrider.getSessionCredentials());
+    Assertions.assertNull(overrider.getSessionCredentialsSupplier());
+  }
+
+  @Test
+  public void testSessionWithOnlyFixedCredentialsHasNoRefreshingSupplier() {
+    StsCredentials fixed = new StsCredentials("key", "secret", "token");
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentials(fixed)
+            .build();
+
+    Assertions.assertSame(fixed, overrider.getSessionCredentials());
+    Assertions.assertNull(overrider.getSessionCredentialsSupplier());
+  }
+
+  @Test
+  public void testExistingTypesLeaveSupplierFieldsUnset() {
+    CredentialsOverrider session =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentials(new StsCredentials("key", "secret", "token"))
+            .build();
+    CredentialsOverrider assumeRole =
+        new CredentialsOverrider.Builder(CredentialsType.ASSUME_ROLE).withRole("role").build();
+    CredentialsOverrider webIdentity =
+        new CredentialsOverrider.Builder(CredentialsType.ASSUME_ROLE_WEB_IDENTITY)
+            .withRole("role")
+            .withWebIdentityTokenSupplier(() -> "token")
+            .build();
+    CredentialsOverrider[] overriders = {session, assumeRole, webIdentity};
+    for (CredentialsOverrider overrider : overriders) {
+      Assertions.assertNull(overrider.getSessionCredentialsSupplier());
+      Assertions.assertNull(overrider.getRefreshWaitTimeout());
+    }
+  }
+
+  @Test
+  public void testSessionOverriderWithASupplierExposesOneSupplierBackedByIt() {
+    StsCredentials supplied =
+        new StsCredentials("key", "secret", "token", Instant.now().plus(Duration.ofHours(1)));
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(() -> supplied)
+            .build();
+
+    Supplier<StsCredentials> credentials = overrider.getSessionCredentialsSupplier();
+
+    Assertions.assertNotNull(credentials);
+    Assertions.assertSame(credentials, overrider.getSessionCredentialsSupplier());
+    StsCredentials served = credentials.get();
+    Assertions.assertEquals("key", served.getAccessKeyId());
+    Assertions.assertEquals("secret", served.getAccessKeySecret());
+    Assertions.assertEquals("token", served.getSecurityToken());
+  }
+
+  @Test
+  public void testSeparateOverridersDoNotShareASupplier() {
+    CredentialsOverrider.Builder builder =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(CredentialsOverriderTest::suppliedCredentials);
+
+    CredentialsOverrider first = builder.build();
+    CredentialsOverrider second = builder.build();
+
+    Assertions.assertNotSame(
+        first.getSessionCredentialsSupplier(), second.getSessionCredentialsSupplier());
+  }
+
 }
