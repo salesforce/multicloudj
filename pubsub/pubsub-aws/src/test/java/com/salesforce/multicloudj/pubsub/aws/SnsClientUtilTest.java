@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.same;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +29,9 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.http.SdkHttpClient;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
+import software.amazon.awssdk.http.apache.ProxyConfiguration;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sns.SnsClient;
 import software.amazon.awssdk.services.sns.SnsClientBuilder;
@@ -312,5 +316,34 @@ public class SnsClientUtilTest {
     SnsClientUtil.buildSnsClient("us-east-1", null, null, null);
 
     verify(mockBuilder, never()).overrideConfiguration(any(ClientOverrideConfiguration.class));
+  }
+
+  @Test
+  void testBuildSnsClient_WithProxyEndpoint_SetsProxiedHttpClient() {
+    ApacheHttpClient.Builder httpClientBuilder = mock(ApacheHttpClient.Builder.class);
+    SdkHttpClient httpClient = mock(SdkHttpClient.class);
+    when(httpClientBuilder.proxyConfiguration(any(ProxyConfiguration.class)))
+        .thenReturn(httpClientBuilder);
+    when(httpClientBuilder.build()).thenReturn(httpClient);
+
+    try (MockedStatic<ApacheHttpClient> apacheStatic = mockStatic(ApacheHttpClient.class)) {
+      apacheStatic.when(ApacheHttpClient::builder).thenReturn(httpClientBuilder);
+
+      SnsClientUtil.buildSnsClient(
+          "us-east-1", null, URI.create("http://proxy.example.com:8080"), null, null);
+
+      ArgumentCaptor<ProxyConfiguration> captor = ArgumentCaptor.forClass(ProxyConfiguration.class);
+      verify(httpClientBuilder).proxyConfiguration(captor.capture());
+      assertEquals("proxy.example.com", captor.getValue().host());
+      assertEquals(8080, captor.getValue().port());
+      verify(mockBuilder).httpClient(same(httpClient));
+    }
+  }
+
+  @Test
+  void testBuildSnsClient_WithoutProxyEndpoint_KeepsDefaultHttpClient() {
+    SnsClientUtil.buildSnsClient("us-east-1", null, null, null, null);
+
+    verify(mockBuilder, never()).httpClient(any(SdkHttpClient.class));
   }
 }

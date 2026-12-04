@@ -7,6 +7,8 @@ import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import java.net.URI;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
+import software.amazon.awssdk.http.apache.ProxyConfiguration;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sns.SnsClient;
 import software.amazon.awssdk.services.sns.SnsClientBuilder;
@@ -26,7 +28,23 @@ public final class SnsClientUtil {
       URI endpoint,
       CredentialsOverrider credentialsOverrider,
       RetryConfig retryConfig) {
+    return buildSnsClient(region, endpoint, null, credentialsOverrider, retryConfig);
+  }
+
+  public static SnsClient buildSnsClient(
+      String region,
+      URI endpoint,
+      URI proxyEndpoint,
+      CredentialsOverrider credentialsOverrider,
+      RetryConfig retryConfig) {
     SnsClientBuilder clientBuilder = SnsClient.builder();
+
+    if (proxyEndpoint != null) {
+      clientBuilder.httpClient(
+          ApacheHttpClient.builder()
+              .proxyConfiguration(ProxyConfiguration.builder().endpoint(proxyEndpoint).build())
+              .build());
+    }
 
     // Set region if provided
     if (region != null) {

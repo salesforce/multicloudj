@@ -194,7 +194,11 @@ public class AwsSnsTopic extends AwsBaseTopic<AwsSnsTopic> {
 
     private static SnsClient buildSnsClient(Builder builder) {
       return SnsClientUtil.buildSnsClient(
-          builder.region, builder.endpoint, builder.credentialsOverrider, builder.retryConfig);
+          builder.region,
+          builder.endpoint,
+          builder.proxyEndpoint,
+          builder.credentialsOverrider,
+          builder.retryConfig);
     }
 
     @Override
