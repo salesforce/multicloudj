@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.kms.ali;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -38,11 +39,13 @@ import com.aliyun.kms20160120.models.ImportKeyMaterialRequest;
 import com.aliyun.kms20160120.models.SetKeyPolicyRequest;
 import com.aliyun.kms20160120.models.TagResourceRequest;
 import com.aliyun.tea.TeaException;
+import com.aliyun.teaopenapi.models.Config;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.kms.client.KmsClient;
 import com.salesforce.multicloudj.kms.model.ExpirationModel;
@@ -59,10 +62,14 @@ import com.salesforce.multicloudj.kms.model.PrincipalType;
 import com.salesforce.multicloudj.kms.model.ProtectionLevel;
 import com.salesforce.multicloudj.kms.model.WrappingAlgorithm;
 import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
+import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import com.salesforce.multicloudj.sts.model.CredentialsType;
+import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -617,6 +624,30 @@ class AliKmsTest {
   @Test
   void buildWithoutRegionOrEndpointFails() {
     assertThrows(InvalidArgumentException.class, () -> new AliKms.Builder().build());
+  }
+
+  @Test
+  void aSessionCredentialsSupplierIsWiredIntoTheClientConfiguration() {
+    AtomicInteger supplierCalls = new AtomicInteger();
+    UnAuthorizedException failure = new UnAuthorizedException("token service unavailable");
+    CredentialsOverrider overrider =
+        new CredentialsOverrider.Builder(CredentialsType.SESSION)
+            .withSessionCredentialsSupplier(
+                () -> {
+                  supplierCalls.incrementAndGet();
+                  throw failure;
+                })
+            .build();
+    Config config = new Config();
+
+    AliKms.applyCredentials(config, overrider);
+
+    assertEquals(0, supplierCalls.get());
+    assertNotNull(config.getCredential());
+    UnAuthorizedException thrown =
+        assertThrows(UnAuthorizedException.class, () -> config.getCredential().getCredential());
+    assertSame(failure, thrown);
+    assertEquals(1, supplierCalls.get());
   }
 
   @Test
