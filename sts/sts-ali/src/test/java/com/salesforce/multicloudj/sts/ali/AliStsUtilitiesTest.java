@@ -9,6 +9,9 @@ import com.salesforce.multicloudj.sts.model.SignedAuthRequest;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.net.URI;
 import java.net.http.HttpRequest;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -159,6 +162,74 @@ class AliStsUtilitiesTest {
           () -> builder.withEndpoint(URI.create(endpoint)),
           endpoint);
     }
+  }
+
+  private static StsUtilities supplierSigner(Supplier<StsCredentials> supplier) {
+    return StsUtilities.builder("ali")
+        .withRegion("cn-shanghai")
+        .withCredentialsOverrider(
+            new CredentialsOverrider.Builder(CredentialsType.SESSION)
+                .withSessionCredentialsSupplier(supplier)
+                .build())
+        .build();
+  }
+
+  private static StsCredentials expiring(String id, String secret, String token) {
+    return new StsCredentials(id, secret, token, Instant.now().plusSeconds(3600));
+  }
+
+  @Test
+  void aSessionCredentialsSupplierSignsWithTheSuppliedCredentials() {
+    StsUtilities stsUtil = supplierSigner(() -> expiring("supplierKey", "supplierSecret", "tok"));
+
+    SignedAuthRequest signed = stsUtil.newCloudNativeAuthSignedRequest(null);
+
+    Assertions.assertEquals("supplierKey", signed.getCredentials().getAccessKeyId());
+    Assertions.assertEquals("supplierSecret", signed.getCredentials().getAccessKeySecret());
+    Assertions.assertEquals("tok", signed.getCredentials().getSecurityToken());
+    Assertions.assertTrue(signed.getRequest().uri().getQuery().contains("Signature"));
+  }
+
+  @Test
+  void signingReusesTheSuppliedCredentialsUntilARefreshIsDue() {
+    AtomicInteger calls = new AtomicInteger();
+    StsUtilities stsUtil =
+        supplierSigner(() -> expiring("key" + calls.incrementAndGet(), "secret", "tok"));
+
+    stsUtil.newCloudNativeAuthSignedRequest(null);
+    SignedAuthRequest second = stsUtil.newCloudNativeAuthSignedRequest(null);
+
+    Assertions.assertEquals("key1", second.getCredentials().getAccessKeyId());
+    Assertions.assertEquals(1, calls.get());
+  }
+
+  @Test
+  void supplierCredentialsWithBlankFieldsAreRejectedInsteadOfSigned() {
+    StsUtilities blankId = supplierSigner(() -> expiring(" ", "secret", "tok"));
+    StsUtilities blankSecret = supplierSigner(() -> expiring("key", "", "tok"));
+    StsUtilities missingToken = supplierSigner(() -> expiring("key", "secret", null));
+
+    Assertions.assertThrows(
+        UnAuthorizedException.class, () -> blankId.newCloudNativeAuthSignedRequest(null));
+    Assertions.assertThrows(
+        UnAuthorizedException.class, () -> blankSecret.newCloudNativeAuthSignedRequest(null));
+    Assertions.assertThrows(
+        UnAuthorizedException.class, () -> missingToken.newCloudNativeAuthSignedRequest(null));
+  }
+
+  @Test
+  void supplierFailureReachesTheCallerUnchanged() {
+    InvalidArgumentException failure = new InvalidArgumentException("bad issuer response");
+    StsUtilities stsUtil =
+        supplierSigner(
+            () -> {
+              throw failure;
+            });
+
+    Assertions.assertSame(
+        failure,
+        Assertions.assertThrows(
+            InvalidArgumentException.class, () -> stsUtil.newCloudNativeAuthSignedRequest(null)));
   }
 
   private static StsUtilities endpointSigner(String endpoint) {
