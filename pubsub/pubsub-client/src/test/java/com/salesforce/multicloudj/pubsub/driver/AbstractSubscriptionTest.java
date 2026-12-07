@@ -457,6 +457,38 @@ public class AbstractSubscriptionTest {
   }
 
   @Test
+  @Timeout(10)
+  void testTransientPrefetchErrorIsThrownOnceAndNextReceiveFetchesAgain() throws Exception {
+    RuntimeException transientError = new IllegalStateException("throttled");
+    AtomicInteger fetches = new AtomicInteger();
+    TestSubscription sub =
+        new TestSubscription(new MockMessageSource()) {
+          @Override
+          protected List<Message> doReceiveBatch(int batchSize) {
+            if (fetches.incrementAndGet() == 1) {
+              throw transientError;
+            }
+            return List.of(Message.builder().withBody("after-recovery".getBytes()).build());
+          }
+
+          @Override
+          public boolean isRetryable(Throwable error) {
+            return error == transientError;
+          }
+        };
+
+    RuntimeException thrown = assertThrows(RuntimeException.class, sub::receive);
+    assertSame(transientError, thrown);
+    assertEquals(1, fetches.get(), "no fetch may start until the caller receives again");
+
+    Message message = sub.receive();
+    assertEquals("after-recovery", new String(message.getBody()));
+    assertEquals(2, fetches.get());
+
+    sub.close();
+  }
+
+  @Test
   void testAdvancedShutdownLogic() throws Exception {
     MockMessageSource source = new MockMessageSource();
     source.addMessages(List.of(Message.builder().withBody("test".getBytes()).build()));

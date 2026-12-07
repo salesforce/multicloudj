@@ -948,6 +948,65 @@ public class GcpSubscriptionTest {
   }
 
   @Test
+  void testIsRetryableWhenGaxMarksErrorRetryable() {
+    ApiException unavailable = apiException(StatusCode.Code.UNAVAILABLE, true);
+
+    assertTrue(subscription.isRetryable(unavailable));
+    assertTrue(subscription.isRetryable(new RuntimeException("wrapped", unavailable)));
+    assertTrue(subscription.isRetryable(subscription.mapException(unavailable)));
+    assertFalse(
+        subscription.isRetryable(apiException(StatusCode.Code.PERMISSION_DENIED, false)));
+  }
+
+  @Test
+  void testIsRetryableForCodesOutsidePullRetryableCodes() {
+    ApiException resourceExhausted = apiException(StatusCode.Code.RESOURCE_EXHAUSTED, false);
+    ApiException deadlineExceeded = apiException(StatusCode.Code.DEADLINE_EXCEEDED, false);
+
+    assertTrue(subscription.isRetryable(resourceExhausted));
+    assertTrue(subscription.isRetryable(subscription.mapException(resourceExhausted)));
+    assertTrue(subscription.isRetryable(deadlineExceeded));
+    assertTrue(subscription.isRetryable(subscription.mapException(deadlineExceeded)));
+  }
+
+  @Test
+  void testTransientPullErrorIsThrownAndNextReceiveRecovers() throws Exception {
+    UnaryCallable<PullRequest, PullResponse> mockCallable = mock(UnaryCallable.class);
+    when(mockSubscriptionAdminClient.pullCallable()).thenReturn(mockCallable);
+    ApiException unavailable = apiException(StatusCode.Code.UNAVAILABLE, true);
+    when(mockCallable.call(any(PullRequest.class)))
+        .thenThrow(unavailable)
+        .thenReturn(
+            PullResponse.newBuilder()
+                .addReceivedMessages(
+                    ReceivedMessage.newBuilder()
+                        .setAckId("ack-1")
+                        .setMessage(
+                            PubsubMessage.newBuilder()
+                                .setMessageId("id-1")
+                                .setData(ByteString.copyFromUtf8("payload")))
+                        .build())
+                .build());
+
+    ApiException thrown = assertThrows(ApiException.class, subscription::receive);
+    assertSame(unavailable, thrown);
+
+    Message message = subscription.receive();
+
+    assertEquals("payload", new String(message.getBody()));
+    subscription.close();
+  }
+
+  private static ApiException apiException(StatusCode.Code code, boolean retryable) {
+    ApiException exception = mock(ApiException.class);
+    StatusCode statusCode = mock(StatusCode.class);
+    when(exception.getStatusCode()).thenReturn(statusCode);
+    when(statusCode.getCode()).thenReturn(code);
+    when(exception.isRetryable()).thenReturn(retryable);
+    return exception;
+  }
+
+  @Test
   void testValidateSubscriptionNameWithNull() {
     InvalidArgumentException exception =
         assertThrows(

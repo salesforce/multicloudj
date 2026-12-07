@@ -502,8 +502,10 @@ public class AwsSubscription extends AbstractSubscription<AwsSubscription> {
 
   @Override
   public boolean isRetryable(Throwable error) {
-    // The AWS client handles retries
-    return false;
+    // An error that reaches here has already exhausted the SQS client's per-call retries. It is
+    // still reported as transient when the AWS SDK classifies it so (throttling, 5xx, network), so
+    // the caller can retry on the same subscription.
+    return Boolean.TRUE.equals(AwsRetryClassifier.classify(error));
   }
 
   @Override

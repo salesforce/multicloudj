@@ -156,6 +156,14 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
   // permanent error from background SendAcks that hasn't been returned to the user yet
   protected final AtomicReference<Throwable> unreportedAckErr = new AtomicReference<>(null);
 
+  /**
+   * Retryable failure from the last background prefetch that has not been returned to a caller
+   * yet. While it is set no new prefetch starts, so the service is called again only when the
+   * caller retries {@link #receive()}, and the caller controls any backoff. Guarded by {@link
+   * #lock}.
+   */
+  private Throwable pendingTransientError;
+
   protected AbstractSubscription(
       String providerId,
       String subscriptionName,
@@ -242,18 +250,24 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
    *
    * <p>This method provides a simple, blocking interface for consuming messages from a pub/sub
    * subscription. It automatically handles: - Background prefetching to maintain a healthy message
-   * queue - Flow control to prevent CPU spinning when no messages are available - Error handling
-   * and retry logic for transient failures - Thread-safe concurrent access from multiple threads
+   * queue - Flow control to prevent CPU spinning when no messages are available - Thread-safe
+   * concurrent access from multiple threads
    *
    * <p>When messages are available, this method returns immediately. When the queue is empty, it
    * will wait for new messages to arrive from the cloud provider, with automatic prefetching
    * happening in the background to keep the queue populated.
    *
+   * <p>A background fetch failure that {@link #isRetryable(Throwable)} classifies as transient is
+   * thrown once, after any already-fetched messages have been returned. The subscription stays
+   * usable: the next call fetches again, so the caller decides whether and when to retry. A
+   * non-retryable failure puts the subscription in a permanent error state, and every later call
+   * throws it.
+   *
    * <p>This method can be called concurrently from multiple threads safely.
    *
    * @return the next available message from the subscription
    * @throws SubstrateSdkException if the subscription has been shut down, is in a permanent error
-   *     state, or if interrupted while waiting for messages
+   *     state, a transient fetch failure occurred, or if interrupted while waiting for messages
    */
   public Message receive() {
     lock.lock();
@@ -269,6 +283,18 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
           unreportedAckErr.set(null);
           throw new SubstrateSdkException(
               "Subscription in permanent error state", permanentError.get());
+        }
+
+        if (queue.isEmpty() && pendingTransientError != null) {
+          Throwable error = pendingTransientError;
+          pendingTransientError = null;
+          if (error instanceof RuntimeException) {
+            throw (RuntimeException) error;
+          }
+          if (error instanceof Error) {
+            throw (Error) error;
+          }
+          throw new SubstrateSdkException("Transient receive failure", error);
         }
 
         // Check if we need to prefetch
@@ -495,6 +521,11 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
 
   public abstract boolean canNack();
 
+  /**
+   * Returns whether {@code error} is transient. A retryable background fetch failure is thrown once
+   * from {@link #receive()} and leaves the subscription usable; any other fetch failure puts the
+   * subscription in a permanent error state.
+   */
   public abstract boolean isRetryable(Throwable error);
 
   public abstract GetAttributeResult getAttributes();
@@ -566,7 +597,7 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
   private void maybePrefetch() {
     // Don't start new prefetch operations if shutting down or a previous prefetch operation is
     // ongoing
-    if (isShutdown.get() || prefetchInFlight.get()) {
+    if (isShutdown.get() || prefetchInFlight.get() || pendingTransientError != null) {
       return;
     }
     int qSize = queue.size();
@@ -705,8 +736,9 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
         // woken receive() re-reads prefetchInFlight consistently and never re-enters the wait
         // observing a still-true flag whose later clearing would carry no signal.
         prefetchInFlight.set(false);
-        // Set permanentError if the error is not retryable
-        if (!isRetryable(t)) {
+        if (isRetryable(t)) {
+          pendingTransientError = t;
+        } else {
           permanentError.compareAndSet(null, t);
         }
         batchArrived.signalAll();
