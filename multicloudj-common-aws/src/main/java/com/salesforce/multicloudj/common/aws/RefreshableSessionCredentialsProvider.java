@@ -15,6 +15,11 @@ import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
  * <p>The AWS SDK resolves credentials from a plain {@link AwsCredentialsProvider} on every request,
  * so this provider asks the refreshing supplier on every call. Caching, refresh timing and failure
  * handling are the refreshing supplier's responsibility.
+ *
+ * <p>AWS request signing needs a non-blank access key id, access key secret and security token,
+ * and the refreshing supplier itself checks only the token. A result missing the id or the secret
+ * is rejected by this provider, and each request that resolves it fails with an {@link
+ * UnAuthorizedException} naming the missing field, until the refreshing supplier refreshes.
  */
 public class RefreshableSessionCredentialsProvider implements AwsCredentialsProvider {
   private final Supplier<StsCredentials> credentialsSupplier;

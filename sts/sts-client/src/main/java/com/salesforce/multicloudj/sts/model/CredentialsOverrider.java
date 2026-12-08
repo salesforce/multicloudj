@@ -113,11 +113,20 @@ public class CredentialsOverrider {
      *
      * <p>The returned credentials must carry a non-blank security token and an expiration in the
      * future; the SDK refreshes them after 80% of their remaining lifetime and never uses them at
-     * or after the expiration. The access key id and secret are passed through unchanged, and each
-     * provider validates the values it uses. A result without a security token counts as a failed
-     * fetch; the previous credentials stay in use only while they are servable. A supplier whose
-     * credentials do not expire should return the instant at which it wants to be asked again as
-     * the expiration.
+     * or after the expiration. A result without a security token counts as a failed fetch; the
+     * previous credentials stay in use only while they are servable. A supplier whose credentials
+     * do not expire should return the instant at which it wants to be asked again as the
+     * expiration.
+     *
+     * <p>The credentials must also be complete for the cloud they will be used with. The SDK checks
+     * only the security token and the expiration, because some clouds need no access key id or
+     * secret. Some providers also sign with the access key id and secret. For those, a result with
+     * a blank id or secret is rejected when it is used, but the SDK has already accepted it, so it
+     * replaces the previous credentials: every request fails with a non-retryable {@code
+     * UnAuthorizedException} naming the missing field until the next refresh, about 80% of the new
+     * credentials' lifetime later, and the supplier is not asked again before then. A supplier
+     * must therefore return a non-blank access key id and secret unless the cloud it targets
+     * documents that only the security token is used.
      *
      * <p>The supplier chooses how its failures are reported. A {@code SubstrateSdkException} it
      * throws reaches the caller as is, so the supplier picks the type and retryable flag, for
