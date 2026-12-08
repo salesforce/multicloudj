@@ -1,7 +1,7 @@
 package com.salesforce.multicloudj.sts.driver;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
-import com.salesforce.multicloudj.common.observability.TracingPolicy;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.provider.Provider;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
@@ -11,6 +11,7 @@ import com.salesforce.multicloudj.sts.model.CredentialScope;
 import com.salesforce.multicloudj.sts.model.GetAccessTokenRequest;
 import com.salesforce.multicloudj.sts.model.GetCallerIdentityRequest;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import io.opentelemetry.api.OpenTelemetry;
 import java.net.URI;
 import lombok.Getter;
 
@@ -21,6 +22,7 @@ import lombok.Getter;
 public abstract class AbstractSts implements Provider {
   protected final String providerId;
   protected final String region;
+  protected final ClientMetrics metrics;
 
   /**
    * Constructs an AbstractSts instance using a Builder.
@@ -28,11 +30,22 @@ public abstract class AbstractSts implements Provider {
    * @param builder The Builder instance to use for construction.
    */
   public AbstractSts(Builder<?, ?> builder) {
-    this(builder.providerId, builder.region);
+    this.providerId = builder.providerId;
+    this.region = builder.region;
+    this.metrics =
+        ClientMetrics.builder()
+            .enabled(builder.metricsEnabled)
+            .sdkService(StsOperationNames.SDK_SERVICE)
+            .providerId(builder.providerId)
+            .region(builder.region)
+            .serviceId(builder.serviceId)
+            .openTelemetry(builder.openTelemetry)
+            .build();
   }
 
   /**
-   * Constructs an AbstractSts instance with specified provider ID and region.
+   * Constructs an AbstractSts instance with specified provider ID and region. Metrics are
+   * disabled.
    *
    * @param providerId The ID of the provider.
    * @param region The region for the STS.
@@ -40,6 +53,17 @@ public abstract class AbstractSts implements Provider {
   public AbstractSts(String providerId, String region) {
     this.providerId = providerId;
     this.region = region;
+    this.metrics = ClientMetrics.disabled();
+  }
+
+  /**
+   * Returns the metrics this client records to. Provider implementations install their request
+   * hooks only when the returned instance is enabled.
+   *
+   * @return the client's metrics, disabled unless metrics were enabled
+   */
+  public ClientMetrics getClientMetrics() {
+    return metrics;
   }
 
   /** {@inheritDoc} */
@@ -146,7 +170,9 @@ public abstract class AbstractSts implements Provider {
     @Getter protected Boolean useSystemPropertyProxyValues;
     @Getter protected Boolean useEnvironmentVariableProxyValues;
     @Getter protected RetryConfig retryConfig;
-    @Getter protected TracingPolicy tracingPolicy;
+    @Getter protected Boolean metricsEnabled;
+    @Getter protected String serviceId;
+    @Getter protected OpenTelemetry openTelemetry;
     protected String providerId;
 
     /**
@@ -229,15 +255,40 @@ public abstract class AbstractSts implements Provider {
     }
 
     /**
-     * Sets the per-client tracing policy. It controls the operation span around each public call
-     * and the telemetry recorded for every network request the provider SDK sends. Resolution
-     * order is per-client &gt; global default &gt; {@link TracingPolicy#DISABLED}.
+     * Enables or disables metrics for this client: one measurement per client operation and one
+     * per network request the provider SDK sends. When not set, the global default applies (see
+     * {@link com.salesforce.multicloudj.common.observability.MultiCloudJObservability}).
      *
-     * @param tracingPolicy The tracing policy, or null to use the global default.
+     * @param metricsEnabled Whether to record metrics, or null for the global default.
      * @return This Builder instance.
      */
-    public T withTracingPolicy(TracingPolicy tracingPolicy) {
-      this.tracingPolicy = tracingPolicy;
+    public T withMetricsEnabled(Boolean metricsEnabled) {
+      this.metricsEnabled = metricsEnabled;
+      return self();
+    }
+
+    /**
+     * Sets the ID of the calling service, recorded as {@code service_id} on every metric. When not
+     * set, the OpenTelemetry service name is used, then {@code unknown}.
+     *
+     * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'.
+     * @return This Builder instance.
+     * @throws InvalidArgumentException if the service ID is invalid.
+     */
+    public T withServiceId(String serviceId) {
+      this.serviceId = ClientMetrics.validateServiceId(serviceId);
+      return self();
+    }
+
+    /**
+     * Sets the OpenTelemetry instance metrics are recorded to. When not set, the globally
+     * registered instance is used.
+     *
+     * @param openTelemetry The OpenTelemetry instance.
+     * @return This Builder instance.
+     */
+    public T withOpenTelemetry(OpenTelemetry openTelemetry) {
+      this.openTelemetry = openTelemetry;
       return self();
     }
 

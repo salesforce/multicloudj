@@ -3,7 +3,7 @@ package com.salesforce.multicloudj.sts.aws;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.auto.service.AutoService;
-import com.salesforce.multicloudj.common.aws.AwsRequestTelemetryInterceptor;
+import com.salesforce.multicloudj.common.aws.AwsRequestMetricsPublisher;
 import com.salesforce.multicloudj.common.aws.AwsRetryClassifier;
 import com.salesforce.multicloudj.common.aws.AwsRetryStrategies;
 import com.salesforce.multicloudj.common.aws.CommonErrorCodeMapping;
@@ -12,9 +12,7 @@ import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
-import com.salesforce.multicloudj.common.observability.RequestTelemetry;
 import com.salesforce.multicloudj.sts.driver.AbstractSts;
-import com.salesforce.multicloudj.sts.driver.StsSpanNames;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
 import com.salesforce.multicloudj.sts.model.AssumedRoleRequest;
 import com.salesforce.multicloudj.sts.model.CallerIdentity;
@@ -64,9 +62,7 @@ public class AwsSts extends AbstractSts {
       sb = sb.httpClient(buildHttpClient(builder));
     }
 
-    RequestTelemetry telemetry =
-        new RequestTelemetry(builder.getTracingPolicy(), StsSpanNames.SDK_SERVICE, getProviderId());
-    if (builder.getRetryConfig() != null || telemetry.isEnabled()) {
+    if (builder.getRetryConfig() != null || metrics.isEnabled()) {
       // A single override: each overrideConfiguration call replaces the previous configuration.
       sb =
           sb.overrideConfiguration(
@@ -74,8 +70,8 @@ public class AwsSts extends AbstractSts {
                 if (builder.getRetryConfig() != null) {
                   AwsRetryStrategies.applyRetryConfig(config, builder.getRetryConfig());
                 }
-                if (telemetry.isEnabled()) {
-                  config.addExecutionInterceptor(new AwsRequestTelemetryInterceptor(telemetry));
+                if (metrics.isEnabled()) {
+                  config.addMetricPublisher(new AwsRequestMetricsPublisher(metrics));
                 }
               });
     }

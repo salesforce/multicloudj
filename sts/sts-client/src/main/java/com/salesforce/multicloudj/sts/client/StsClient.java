@@ -3,17 +3,17 @@ package com.salesforce.multicloudj.sts.client;
 import com.google.common.collect.ImmutableSet;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
-import com.salesforce.multicloudj.common.observability.MultiCloudJLogger;
-import com.salesforce.multicloudj.common.observability.TracingPolicy;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.driver.AbstractSts;
-import com.salesforce.multicloudj.sts.driver.StsSpanNames;
+import com.salesforce.multicloudj.sts.driver.StsOperationNames;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
 import com.salesforce.multicloudj.sts.model.AssumedRoleRequest;
 import com.salesforce.multicloudj.sts.model.CallerIdentity;
 import com.salesforce.multicloudj.sts.model.GetAccessTokenRequest;
 import com.salesforce.multicloudj.sts.model.GetCallerIdentityRequest;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import io.opentelemetry.api.OpenTelemetry;
 import java.net.URI;
 import java.util.ServiceLoader;
 import java.util.function.Supplier;
@@ -24,7 +24,7 @@ import java.util.function.Supplier;
  */
 public class StsClient {
   protected AbstractSts sts;
-  private final MultiCloudJLogger multiCloudJLogger;
+  private final ClientMetrics metrics;
 
   /**
    * Constructor for StsClient with StsBuilder.
@@ -32,20 +32,9 @@ public class StsClient {
    * @param sts The abstract used to back this client for implementation.
    */
   protected StsClient(AbstractSts sts) {
-    this(sts, null);
-  }
-
-  /**
-   * Constructor for StsClient with a tracing policy.
-   *
-   * @param sts The abstract used to back this client for implementation.
-   * @param tracingPolicy The per-client tracing policy, or null to use the global default.
-   */
-  protected StsClient(AbstractSts sts, TracingPolicy tracingPolicy) {
     this.sts = sts;
-    this.multiCloudJLogger =
-        new MultiCloudJLogger(
-            tracingPolicy, StsSpanNames.SDK_SERVICE, sts != null ? sts.getProviderId() : null);
+    ClientMetrics providerMetrics = sts != null ? sts.getClientMetrics() : null;
+    this.metrics = providerMetrics != null ? providerMetrics : ClientMetrics.disabled();
   }
 
   /**
@@ -112,7 +101,7 @@ public class StsClient {
    * @return The StsCredentials for the assumed role.
    */
   public StsCredentials getAssumeRoleCredentials(AssumedRoleRequest request) {
-    return trace(StsSpanNames.ASSUME_ROLE, () -> this.sts.assumeRole(request));
+    return record(StsOperationNames.ASSUME_ROLE, () -> this.sts.assumeRole(request));
   }
 
   /**
@@ -130,7 +119,7 @@ public class StsClient {
    * @return The CallerIdentity.
    */
   public CallerIdentity getCallerIdentity(GetCallerIdentityRequest request) {
-    return trace(StsSpanNames.GET_CALLER_IDENTITY, () -> this.sts.getCallerIdentity(request));
+    return record(StsOperationNames.GET_CALLER_IDENTITY, () -> this.sts.getCallerIdentity(request));
   }
 
   /**
@@ -140,7 +129,7 @@ public class StsClient {
    * @return The StsCredentials containing the access token.
    */
   public StsCredentials getAccessToken(GetAccessTokenRequest request) {
-    return trace(StsSpanNames.GET_ACCESS_TOKEN, () -> this.sts.getAccessToken(request));
+    return record(StsOperationNames.GET_ACCESS_TOKEN, () -> this.sts.getAccessToken(request));
   }
 
   /**
@@ -151,21 +140,20 @@ public class StsClient {
    */
   public StsCredentials getAssumeRoleWithWebIdentityCredentials(
       AssumeRoleWebIdentityRequest request) {
-    return trace(
-        StsSpanNames.ASSUME_ROLE_WITH_WEB_IDENTITY,
+    return record(
+        StsOperationNames.ASSUME_ROLE_WITH_WEB_IDENTITY,
         () -> this.sts.assumeRoleWithWebIdentity(request));
   }
 
   /**
-   * Runs an operation inside its operation span. Provider exceptions are mapped inside the span so
-   * the span records the exception the caller receives.
+   * Runs an operation and records it in the operation metric. Provider exceptions are mapped
+   * before they are recorded, so the metric's error category matches the exception the caller
+   * receives.
    */
-  private <T> T trace(String operationName, Supplier<T> operation) {
-    return multiCloudJLogger.traceOperation(
+  private <T> T record(String operationName, Supplier<T> operation) {
+    return metrics.recordOperation(
         operationName,
-        null,
-        null,
-        ctx -> {
+        () -> {
           try {
             return operation.get();
           } catch (Throwable t) {
@@ -262,15 +250,39 @@ public class StsClient {
     }
 
     /**
-     * Sets the per-client tracing policy. It controls the operation span around each public call
-     * and the telemetry recorded for every network request the provider SDK sends. Resolution
-     * order is per-client &gt; global default &gt; {@link TracingPolicy#DISABLED}.
+     * Enables or disables metrics for this client: one measurement per client operation and one
+     * per network request the provider SDK sends. When not set, the global default applies (see
+     * {@link com.salesforce.multicloudj.common.observability.MultiCloudJObservability}).
      *
-     * @param tracingPolicy The tracing policy, or null to use the global default.
+     * @param metricsEnabled Whether to record metrics, or null for the global default.
      * @return This StsBuilder instance.
      */
-    public StsBuilder withTracingPolicy(TracingPolicy tracingPolicy) {
-      this.stsBuilder.withTracingPolicy(tracingPolicy);
+    public StsBuilder withMetricsEnabled(Boolean metricsEnabled) {
+      this.stsBuilder.withMetricsEnabled(metricsEnabled);
+      return this;
+    }
+
+    /**
+     * Sets the ID of the calling service, recorded as {@code service_id} on every metric. When not
+     * set, the OpenTelemetry service name is used, then {@code unknown}.
+     *
+     * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'.
+     * @return This StsBuilder instance.
+     */
+    public StsBuilder withServiceId(String serviceId) {
+      this.stsBuilder.withServiceId(serviceId);
+      return this;
+    }
+
+    /**
+     * Sets the OpenTelemetry instance metrics are recorded to. When not set, the globally
+     * registered instance is used.
+     *
+     * @param openTelemetry The OpenTelemetry instance.
+     * @return This StsBuilder instance.
+     */
+    public StsBuilder withOpenTelemetry(OpenTelemetry openTelemetry) {
+      this.stsBuilder.withOpenTelemetry(openTelemetry);
       return this;
     }
 
@@ -281,7 +293,7 @@ public class StsClient {
      */
     public StsClient build() {
       this.sts = this.stsBuilder.build();
-      return new StsClient(this.sts, this.stsBuilder.getTracingPolicy());
+      return new StsClient(this.sts);
     }
   }
 }
