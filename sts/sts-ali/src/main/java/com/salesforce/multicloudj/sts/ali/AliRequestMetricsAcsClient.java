@@ -13,26 +13,34 @@ import com.aliyuncs.exceptions.ServerException;
 import com.aliyuncs.http.HttpResponse;
 import com.aliyuncs.policy.retry.RetryPolicy;
 import com.aliyuncs.profile.IClientProfile;
-import com.salesforce.multicloudj.common.observability.RequestTelemetry;
-import io.opentelemetry.context.Context;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
+import com.salesforce.multicloudj.common.observability.RequestOutcome;
 import java.util.function.Function;
 
 /**
- * An {@link IAcsClient} that records {@link RequestTelemetry} around every request call.
+ * An {@link IAcsClient} that records a {@link ClientMetrics} request measurement around every
+ * request call.
  *
  * <p>{@code DefaultAcsClient} exposes no per-attempt hook, and retries driven by its {@link
- * RetryPolicy} happen inside a single call. Each call is therefore recorded as one attempt with an
- * unknown attempt number, and its duration includes any retries. Calls that return an {@link
- * HttpResponse} or {@link CommonResponse} report the HTTP status; typed responses do not carry it.
+ * RetryPolicy} happen inside a single call. Each call is therefore recorded as one request, and
+ * its duration includes any retries. Calls that return an {@link HttpResponse} or {@link
+ * CommonResponse} report the HTTP status; typed responses do not carry it.
+ *
+ * <p>The outcome of a failed call comes from the SDK's error code: throttling is reported with
+ * codes starting with {@code Throttling}, and failures to reach the service with codes starting
+ * with {@code SDK.}.
  */
-final class AliRequestTelemetryAcsClient implements IAcsClient {
+final class AliRequestMetricsAcsClient implements IAcsClient {
+
+  private static final String THROTTLING_CODE_PREFIX = "Throttling";
+  private static final String SDK_CODE_PREFIX = "SDK.";
 
   private final IAcsClient delegate;
-  private final RequestTelemetry telemetry;
+  private final ClientMetrics metrics;
 
-  AliRequestTelemetryAcsClient(IAcsClient delegate, RequestTelemetry telemetry) {
+  AliRequestMetricsAcsClient(IAcsClient delegate, ClientMetrics metrics) {
     this.delegate = delegate;
-    this.telemetry = telemetry;
+    this.metrics = metrics;
   }
 
   @Override
@@ -178,20 +186,34 @@ final class AliRequestTelemetryAcsClient implements IAcsClient {
 
   private <R> R record(String operation, Call<R> call, Function<R, Integer> statusOf)
       throws ClientException {
-    RequestTelemetry.Attempt attempt =
-        telemetry.startAttempt(Context.current(), operation, 0, null, null);
+    ClientMetrics.RequestTimer timer = metrics.startRequest(operation);
     try {
       R response = call.execute();
       Integer status = response != null ? statusOf.apply(response) : null;
-      attempt.end(status, status != null && status >= 400 ? String.valueOf(status) : null);
+      timer.end(
+          status, status != null ? RequestOutcome.fromHttpStatus(status) : RequestOutcome.SUCCESS);
       return response;
     } catch (ClientException e) {
-      attempt.end(null, e.getErrCode() != null ? e.getErrCode() : e.getClass().getName());
+      timer.end(null, outcome(e));
       throw e;
     } catch (RuntimeException e) {
-      attempt.end(null, e.getClass().getName());
+      timer.end(null, RequestOutcome.UNKNOWN);
       throw e;
     }
+  }
+
+  static RequestOutcome outcome(ClientException failure) {
+    String code = failure.getErrCode();
+    if (code != null && code.startsWith(THROTTLING_CODE_PREFIX)) {
+      return RequestOutcome.THROTTLED;
+    }
+    if (code != null && code.startsWith(SDK_CODE_PREFIX)) {
+      return code.contains("Timeout") ? RequestOutcome.TIMEOUT : RequestOutcome.TRANSPORT_ERROR;
+    }
+    if (failure instanceof ServerException) {
+      return RequestOutcome.SERVER_ERROR;
+    }
+    return RequestOutcome.CLIENT_ERROR;
   }
 
   @FunctionalInterface

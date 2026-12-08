@@ -11,18 +11,17 @@ import com.google.api.client.http.HttpRequest;
 import com.google.api.client.http.HttpResponse;
 import com.google.api.client.http.HttpTransport;
 import com.google.api.client.http.LowLevelHttpRequest;
+import com.google.api.client.http.LowLevelHttpResponse;
 import com.google.api.client.testing.http.MockHttpTransport;
 import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
-import com.salesforce.multicloudj.common.observability.RequestTelemetry;
-import com.salesforce.multicloudj.common.observability.TracingPolicy;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import io.opentelemetry.api.common.AttributeKey;
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.StatusCode;
-import io.opentelemetry.context.Scope;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.sdk.metrics.data.HistogramPointData;
 import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
-import io.opentelemetry.sdk.trace.data.SpanData;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -31,35 +30,29 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-class GcpRequestTelemetryHttpTransportTest {
+class GcpRequestMetricsHttpTransportTest {
 
   @RegisterExtension static final OpenTelemetryExtension otel = OpenTelemetryExtension.create();
 
+  private static final String REQUEST_DURATION = "multicloudj.client.request.duration";
+  private static final AttributeKey<String> OPERATION =
+      AttributeKey.stringKey("sdk_request_operation");
+  private static final AttributeKey<String> OUTCOME = AttributeKey.stringKey("outcome");
   private static final AttributeKey<Long> STATUS =
       AttributeKey.longKey("http.response.status_code");
-  private static final AttributeKey<String> ERROR_TYPE = AttributeKey.stringKey("error.type");
-  private static final AttributeKey<String> SERVER_ADDRESS =
-      AttributeKey.stringKey("server.address");
   private static final GenericUrl TOKEN_URL = new GenericUrl("https://sts.googleapis.com/v1/token");
 
   @Test
-  void requestIsForwardedAndRecordedUnderTheCallerSpan() throws IOException {
+  void requestIsForwardedAndRecorded() throws IOException {
     ScriptedTransport scripted = new ScriptedTransport().respond(200, "{\"ok\":true}");
-    Span parent =
-        otel.getOpenTelemetry().getTracer("test").spanBuilder("sts.getAccessToken").startSpan();
 
-    String body;
-    try (Scope ignored = parent.makeCurrent()) {
-      HttpRequest request =
-          instrumented(scripted)
-              .createRequestFactory()
-              .buildPostRequest(
-                  TOKEN_URL, ByteArrayContent.fromString("application/json", "{\"a\":1}"));
-      request.getHeaders().set("x-test", "v");
-      body = request.execute().parseAsString();
-    } finally {
-      parent.end();
-    }
+    HttpRequest request =
+        instrumented(scripted)
+            .createRequestFactory()
+            .buildPostRequest(
+                TOKEN_URL, ByteArrayContent.fromString("application/json", "{\"a\":1}"));
+    request.getHeaders().set("x-test", "v");
+    String body = request.execute().parseAsString();
 
     assertEquals("{\"ok\":true}", body);
     MockLowLevelHttpRequest sent = scripted.sent.get(0);
@@ -67,15 +60,14 @@ class GcpRequestTelemetryHttpTransportTest {
     assertEquals("application/json", sent.getContentType());
     assertEquals("v", sent.getFirstHeaderValue("x-test"));
 
-    SpanData span = requestSpans().get(0);
-    assertEquals("POST sts.googleapis.com", span.getName());
-    assertEquals(parent.getSpanContext().getSpanId(), span.getParentSpanId());
-    assertEquals(200L, span.getAttributes().get(STATUS));
-    assertEquals("sts.googleapis.com", span.getAttributes().get(SERVER_ADDRESS));
+    Attributes attributes = onlyPoint().getAttributes();
+    assertEquals("POST sts.googleapis.com", attributes.get(OPERATION));
+    assertEquals("success", attributes.get(OUTCOME));
+    assertEquals(200L, attributes.get(STATUS));
   }
 
   @Test
-  void eachRetryAttemptIsRecorded() throws IOException {
+  void eachRetryAttemptIsRecordedWithItsOutcome() throws IOException {
     ScriptedTransport scripted = new ScriptedTransport().respond(503, "").respond(200, "{}");
     HttpRequest request = instrumented(scripted).createRequestFactory().buildGetRequest(TOKEN_URL);
     request.setNumberOfRetries(1);
@@ -84,66 +76,99 @@ class GcpRequestTelemetryHttpTransportTest {
     HttpResponse response = request.execute();
 
     assertEquals(200, response.getStatusCode());
-    List<SpanData> spans = requestSpans();
-    assertEquals(2, spans.size());
-    assertEquals(503L, spans.get(0).getAttributes().get(STATUS));
-    assertEquals("503", spans.get(0).getAttributes().get(ERROR_TYPE));
-    assertEquals(StatusCode.ERROR, spans.get(0).getStatus().getStatusCode());
-    assertEquals(200L, spans.get(1).getAttributes().get(STATUS));
-    assertNull(spans.get(1).getAttributes().get(ERROR_TYPE));
+    assertEquals(1, count("server_error", 503L));
+    assertEquals(1, count("success", 200L));
   }
 
   @Test
-  void transportFailureIsRecordedAndRethrown() {
-    IOException failure = new IOException("connection reset");
+  void tooManyRequestsIsRecordedAsThrottled() {
+    ScriptedTransport scripted = new ScriptedTransport().respond(429, "");
+
+    assertThrows(IOException.class, () -> get(scripted));
+
+    assertEquals(1, count("throttled", 429L));
+  }
+
+  @Test
+  void socketTimeoutIsRecordedAsTimeout() {
+    SocketTimeoutException failure = new SocketTimeoutException("read timed out");
     ScriptedTransport scripted = new ScriptedTransport().fail(failure);
 
-    IOException thrown =
-        assertThrows(
-            IOException.class,
-            () ->
-                instrumented(scripted)
-                    .createRequestFactory()
-                    .buildGetRequest(TOKEN_URL)
-                    .setNumberOfRetries(0)
-                    .execute());
+    IOException thrown = assertThrows(IOException.class, () -> get(scripted));
 
     assertSame(failure, thrown);
-    SpanData span = requestSpans().get(0);
-    assertNull(span.getAttributes().get(STATUS));
-    assertEquals(IOException.class.getName(), span.getAttributes().get(ERROR_TYPE));
+    Attributes attributes = onlyPoint().getAttributes();
+    assertEquals("timeout", attributes.get(OUTCOME));
+    assertNull(attributes.get(STATUS));
+  }
+
+  @Test
+  void connectionFailureIsRecordedAsTransportError() {
+    ScriptedTransport scripted = new ScriptedTransport().fail(new IOException("connection reset"));
+
+    assertThrows(IOException.class, () -> get(scripted));
+
+    assertEquals("transport_error", onlyPoint().getAttributes().get(OUTCOME));
   }
 
   @Test
   void wrappedFactoryInstrumentsEveryTransportItCreates() throws IOException {
     ScriptedTransport scripted = new ScriptedTransport().respond(200, "{}").respond(200, "{}");
-    RequestTelemetry telemetry = telemetry();
+    ClientMetrics metrics = metrics();
 
     for (int i = 0; i < 2; i++) {
-      GcpRequestTelemetryHttpTransport.wrap(() -> scripted, telemetry)
+      GcpRequestMetricsHttpTransport.wrap(() -> scripted, metrics)
           .create()
           .createRequestFactory()
           .buildGetRequest(TOKEN_URL)
           .execute();
     }
 
-    assertEquals(2, requestSpans().size());
+    assertEquals(2, count("success", 200L));
+  }
+
+  private static void get(HttpTransport delegate) throws IOException {
+    instrumented(delegate)
+        .createRequestFactory()
+        .buildGetRequest(TOKEN_URL)
+        .setNumberOfRetries(0)
+        .execute();
   }
 
   private static HttpTransport instrumented(HttpTransport delegate) {
-    return new GcpRequestTelemetryHttpTransport(delegate, telemetry());
+    return new GcpRequestMetricsHttpTransport(delegate, metrics());
   }
 
-  private static RequestTelemetry telemetry() {
-    return new RequestTelemetry(
-        TracingPolicy.CHILD_AND_ROOT, "sts", "gcp", otel.getOpenTelemetry());
+  private static ClientMetrics metrics() {
+    return ClientMetrics.builder()
+        .enabled(true)
+        .sdkService("sts")
+        .providerId("gcp")
+        .serviceId("test-service")
+        .openTelemetry(otel.getOpenTelemetry())
+        .build();
   }
 
-  private static List<SpanData> requestSpans() {
-    return otel.getSpans().stream()
-        .filter(s -> s.getName().startsWith("POST ") || s.getName().startsWith("GET "))
-        .sorted((a, b) -> Long.compare(a.getStartEpochNanos(), b.getStartEpochNanos()))
+  private static List<HistogramPointData> points() {
+    return otel.getMetrics().stream()
+        .filter(m -> m.getName().equals(REQUEST_DURATION))
+        .flatMap(m -> m.getHistogramData().getPoints().stream())
         .collect(Collectors.toList());
+  }
+
+  private static HistogramPointData onlyPoint() {
+    List<HistogramPointData> points = points();
+    assertEquals(1, points.size());
+    assertEquals(1, points.get(0).getCount());
+    return points.get(0);
+  }
+
+  private static long count(String outcome, Long status) {
+    return points().stream()
+        .filter(p -> outcome.equals(p.getAttributes().get(OUTCOME)))
+        .filter(p -> status.equals(p.getAttributes().get(STATUS)))
+        .mapToLong(HistogramPointData::getCount)
+        .sum();
   }
 
   /** Serves scripted responses or I/O failures, one per request, and keeps the sent requests. */
@@ -171,7 +196,7 @@ class GcpRequestTelemetryHttpTransportTest {
       MockLowLevelHttpRequest request =
           new MockLowLevelHttpRequest(url) {
             @Override
-            public com.google.api.client.http.LowLevelHttpResponse execute() throws IOException {
+            public LowLevelHttpResponse execute() throws IOException {
               if (next instanceof IOException) {
                 throw (IOException) next;
               }

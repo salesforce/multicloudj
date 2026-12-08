@@ -1,0 +1,431 @@
+package com.salesforce.multicloudj.common.observability;
+
+import com.salesforce.multicloudj.common.exceptions.BatchOperationException;
+import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
+import com.salesforce.multicloudj.common.exceptions.FailedPreconditionException;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsException;
+import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
+import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
+import com.salesforce.multicloudj.common.exceptions.TransactionFailedException;
+import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.common.AttributesBuilder;
+import io.opentelemetry.api.metrics.DoubleHistogram;
+import io.opentelemetry.api.metrics.Meter;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Records the metrics of one SDK client.
+ *
+ * <p>Two histograms, both in seconds:
+ *
+ * <ul>
+ *   <li>{@value #OPERATION_DURATION}: one measurement per public client call, from the call until
+ *       it returns or throws. Includes credential resolution, every retry and back-off, and calls
+ *       that fail before any request is sent.
+ *   <li>{@value #REQUEST_DURATION}: one measurement per network request the provider SDK sends,
+ *       recorded by a provider adapter. Retries are separate measurements, so this reflects the
+ *       load a client puts on the cloud service.
+ * </ul>
+ *
+ * <p>Every measurement carries the caller's {@code service_id}, resolved in this order: the value
+ * set on the client builder, the OpenTelemetry service name ({@code otel.service.name} system
+ * property or {@code OTEL_SERVICE_NAME} environment variable), then {@value #UNKNOWN_SERVICE_ID}.
+ *
+ * <p>Nothing is exported unless the application installs an OpenTelemetry SDK; with only the API
+ * on the classpath every measurement is a no-op. A disabled instance records nothing and provider
+ * adapters skip installing their hooks.
+ */
+public final class ClientMetrics {
+
+  private static final Logger log = LoggerFactory.getLogger(ClientMetrics.class);
+
+  static final String INSTRUMENTATION_SCOPE = "com.salesforce.multicloudj";
+  static final String OPERATION_DURATION = "multicloudj.client.operation.duration";
+  static final String REQUEST_DURATION = "multicloudj.client.request.duration";
+
+  /** The {@code service_id} recorded when the caller's identity is not configured. */
+  public static final String UNKNOWN_SERVICE_ID = "unknown";
+
+  // Bucket boundaries OpenTelemetry recommends for client request durations in seconds; the SDK
+  // default boundaries are sized for milliseconds and would put every call in the first bucket.
+  static final List<Double> DURATION_BUCKETS =
+      List.of(0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0);
+
+  static final AttributeKey<String> SERVICE_ID = AttributeKey.stringKey("service_id");
+  static final AttributeKey<String> SDK_SERVICE = AttributeKey.stringKey("sdk_service");
+  static final AttributeKey<String> SDK_PROVIDER = AttributeKey.stringKey("sdk_provider");
+  static final AttributeKey<String> CLOUD_REGION = AttributeKey.stringKey("cloud.region");
+  static final AttributeKey<String> OPERATION = AttributeKey.stringKey("operation");
+  static final AttributeKey<String> OUTCOME = AttributeKey.stringKey("outcome");
+  static final AttributeKey<String> ERROR_CATEGORY = AttributeKey.stringKey("error_category");
+  static final AttributeKey<String> REQUEST_OPERATION =
+      AttributeKey.stringKey("sdk_request_operation");
+  static final AttributeKey<Long> HTTP_STATUS_CODE =
+      AttributeKey.longKey("http.response.status_code");
+
+  static final String OTEL_SERVICE_NAME_PROPERTY = "otel.service.name";
+  static final String OTEL_SERVICE_NAME_ENV = "OTEL_SERVICE_NAME";
+
+  // Allowed characters and length fit both a metric attribute value and a User-Agent token.
+  private static final Pattern SERVICE_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,50}$");
+
+  static final String UNKNOWN_ERROR_CATEGORY = "unknown";
+
+  private static final Map<Class<? extends RuntimeException>, String> ERROR_CATEGORIES =
+      errorCategories();
+
+  private static final ClientMetrics DISABLED = new ClientMetrics();
+
+  private final boolean enabled;
+  private final String serviceId;
+  private final Attributes clientAttributes;
+  private final DoubleHistogram operationDuration;
+  private final DoubleHistogram requestDuration;
+
+  private ClientMetrics() {
+    this.enabled = false;
+    this.serviceId = UNKNOWN_SERVICE_ID;
+    this.clientAttributes = Attributes.empty();
+    this.operationDuration = null;
+    this.requestDuration = null;
+  }
+
+  private ClientMetrics(Builder builder) {
+    this.enabled = true;
+    this.serviceId = resolveServiceId(builder.serviceId);
+    AttributesBuilder attributes = Attributes.builder().put(SERVICE_ID, serviceId);
+    putIfPresent(attributes, SDK_SERVICE, builder.sdkService);
+    putIfPresent(attributes, SDK_PROVIDER, builder.providerId);
+    putIfPresent(attributes, CLOUD_REGION, builder.region);
+    this.clientAttributes = attributes.build();
+
+    OpenTelemetry openTelemetry =
+        builder.openTelemetry != null ? builder.openTelemetry : GlobalOpenTelemetry.get();
+    Meter meter = openTelemetry.getMeter(INSTRUMENTATION_SCOPE);
+    this.operationDuration =
+        meter
+            .histogramBuilder(OPERATION_DURATION)
+            .setUnit("s")
+            .setDescription("Duration of each SDK client operation.")
+            .setExplicitBucketBoundariesAdvice(DURATION_BUCKETS)
+            .build();
+    this.requestDuration =
+        meter
+            .histogramBuilder(REQUEST_DURATION)
+            .setUnit("s")
+            .setDescription("Duration of each network request sent by the provider SDK.")
+            .setExplicitBucketBoundariesAdvice(DURATION_BUCKETS)
+            .build();
+  }
+
+  /**
+   * Returns an instance that records nothing.
+   *
+   * @return the shared disabled instance
+   */
+  public static ClientMetrics disabled() {
+    return DISABLED;
+  }
+
+  /**
+   * Returns a new builder.
+   *
+   * @return a builder for a client's metrics
+   */
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  /**
+   * Validates a caller-supplied service ID.
+   *
+   * @param serviceId the service ID, or {@code null}
+   * @return the service ID unchanged
+   * @throws InvalidArgumentException if it is not 1 to 50 characters of letters, digits, '.', '_'
+   *     or '-'
+   */
+  public static String validateServiceId(String serviceId) {
+    if (serviceId != null && !SERVICE_ID_PATTERN.matcher(serviceId).matches()) {
+      throw new InvalidArgumentException(
+          "serviceId must be 1 to 50 characters of letters, digits, '.', '_' or '-'. Found: "
+              + serviceId);
+    }
+    return serviceId;
+  }
+
+  /**
+   * Returns whether this instance records metrics.
+   *
+   * @return {@code false} for a disabled instance
+   */
+  public boolean isEnabled() {
+    return enabled;
+  }
+
+  /**
+   * Returns the resolved service ID recorded on every measurement.
+   *
+   * @return the service ID, never {@code null}
+   */
+  public String getServiceId() {
+    return serviceId;
+  }
+
+  /**
+   * Runs a client operation and records its duration and outcome.
+   *
+   * <p>A runtime exception thrown by {@code call} is recorded as a failure, categorized by its
+   * MultiCloudJ exception type, and rethrown unchanged.
+   *
+   * @param operation the client operation name, e.g. {@code "assumeRole"}
+   * @param call the operation to run
+   * @param <T> the result type
+   * @return whatever {@code call} returns
+   */
+  public <T> T recordOperation(String operation, Supplier<T> call) {
+    if (!enabled) {
+      return call.get();
+    }
+    long start = System.nanoTime();
+    try {
+      T result = call.get();
+      recordOperationEnd(operation, start, null);
+      return result;
+    } catch (RuntimeException e) {
+      recordOperationEnd(operation, start, errorCategory(e));
+      throw e;
+    } catch (Error e) {
+      recordOperationEnd(operation, start, UNKNOWN_ERROR_CATEGORY);
+      throw e;
+    }
+  }
+
+  /**
+   * Records one network request whose duration the provider SDK measured.
+   *
+   * @param requestOperation the native API operation, e.g. {@code "STS.AssumeRole"}
+   * @param duration how long the request took
+   * @param httpStatusCode the HTTP status code, or {@code null} when no response was received or
+   *     the SDK does not report it
+   * @param outcome the request's classification
+   */
+  public void recordRequest(
+      String requestOperation, Duration duration, Integer httpStatusCode, RequestOutcome outcome) {
+    if (!enabled) {
+      return;
+    }
+    AttributesBuilder attributes =
+        clientAttributes.toBuilder()
+            .put(REQUEST_OPERATION, requestOperation)
+            .put(OUTCOME, outcome.label());
+    if (httpStatusCode != null) {
+      attributes.put(HTTP_STATUS_CODE, (long) httpStatusCode);
+    }
+    requestDuration.record(duration.toNanos() / 1_000_000_000.0, attributes.build());
+  }
+
+  /**
+   * Starts timing one network request, for adapters that measure the request themselves.
+   *
+   * @param requestOperation the native API operation, e.g. {@code "Sts.AssumeRole"}
+   * @return a timer that records the request when ended; only its first {@code end} call counts
+   */
+  public RequestTimer startRequest(String requestOperation) {
+    if (!enabled) {
+      return (statusCode, outcome) -> {};
+    }
+    long start = System.nanoTime();
+    AtomicBoolean ended = new AtomicBoolean();
+    return (statusCode, outcome) -> {
+      if (ended.compareAndSet(false, true)) {
+        recordRequest(
+            requestOperation, Duration.ofNanos(System.nanoTime() - start), statusCode, outcome);
+      }
+    };
+  }
+
+  private void recordOperationEnd(String operation, long startNanos, String errorCategory) {
+    AttributesBuilder attributes =
+        clientAttributes.toBuilder()
+            .put(OPERATION, operation)
+            .put(OUTCOME, errorCategory == null ? "success" : "failure");
+    if (errorCategory != null) {
+      attributes.put(ERROR_CATEGORY, errorCategory);
+    }
+    operationDuration.record(
+        (System.nanoTime() - startNanos) / 1_000_000_000.0, attributes.build());
+  }
+
+  static String errorCategory(Throwable failure) {
+    for (Map.Entry<Class<? extends RuntimeException>, String> entry :
+        ERROR_CATEGORIES.entrySet()) {
+      if (entry.getKey().isInstance(failure)) {
+        return entry.getValue();
+      }
+    }
+    return UNKNOWN_ERROR_CATEGORY;
+  }
+
+  private static Map<Class<? extends RuntimeException>, String> errorCategories() {
+    Map<Class<? extends RuntimeException>, String> categories = new LinkedHashMap<>();
+    categories.put(ResourceExhaustedException.class, "resource_exhausted");
+    categories.put(UnAuthorizedException.class, "unauthorized");
+    categories.put(ResourceNotFoundException.class, "not_found");
+    categories.put(InvalidArgumentException.class, "invalid_argument");
+    categories.put(ResourceAlreadyExistsException.class, "already_exists");
+    categories.put(ResourceConflictException.class, "conflict");
+    categories.put(FailedPreconditionException.class, "failed_precondition");
+    categories.put(DeadlineExceededException.class, "deadline_exceeded");
+    categories.put(UnSupportedOperationException.class, "unsupported");
+    categories.put(TransactionFailedException.class, "transaction_failed");
+    categories.put(BatchOperationException.class, "partial_failure");
+    return categories;
+  }
+
+  private static String resolveServiceId(String explicit) {
+    if (explicit != null) {
+      return explicit;
+    }
+    String fromOtel = System.getProperty(OTEL_SERVICE_NAME_PROPERTY);
+    if (fromOtel == null || fromOtel.isEmpty()) {
+      fromOtel = System.getenv(OTEL_SERVICE_NAME_ENV);
+    }
+    if (fromOtel == null || fromOtel.isEmpty()) {
+      return UNKNOWN_SERVICE_ID;
+    }
+    if (!SERVICE_ID_PATTERN.matcher(fromOtel).matches()) {
+      log.warn(
+          "OpenTelemetry service name '{}' is not a valid service_id; recording '{}' instead",
+          fromOtel,
+          UNKNOWN_SERVICE_ID);
+      return UNKNOWN_SERVICE_ID;
+    }
+    return fromOtel;
+  }
+
+  private static void putIfPresent(
+      AttributesBuilder attributes, AttributeKey<String> key, String value) {
+    if (value != null) {
+      attributes.put(key, value);
+    }
+  }
+
+  /** Times one network request; see {@link #startRequest(String)}. */
+  @FunctionalInterface
+  public interface RequestTimer {
+    /**
+     * Records the request. Only the first call has an effect.
+     *
+     * @param httpStatusCode the HTTP status code, or {@code null} when no response was received
+     * @param outcome the request's classification
+     */
+    void end(Integer httpStatusCode, RequestOutcome outcome);
+  }
+
+  /** Builder for {@link ClientMetrics}. */
+  public static final class Builder {
+    private Boolean enabled;
+    private String sdkService;
+    private String providerId;
+    private String region;
+    private String serviceId;
+    private OpenTelemetry openTelemetry;
+
+    private Builder() {}
+
+    /**
+     * Enables or disables metrics for this client. When {@code null}, the global default applies
+     * (see {@link MultiCloudJObservability#isMetricsEnabledByDefault()}).
+     *
+     * @param enabled whether to record metrics, or {@code null} for the global default
+     * @return this builder
+     */
+    public Builder enabled(Boolean enabled) {
+      this.enabled = enabled;
+      return this;
+    }
+
+    /**
+     * Sets the SDK service name, e.g. {@code "sts"}.
+     *
+     * @param sdkService the SDK service name
+     * @return this builder
+     */
+    public Builder sdkService(String sdkService) {
+      this.sdkService = sdkService;
+      return this;
+    }
+
+    /**
+     * Sets the provider identifier, e.g. {@code "aws"}.
+     *
+     * @param providerId the provider identifier
+     * @return this builder
+     */
+    public Builder providerId(String providerId) {
+      this.providerId = providerId;
+      return this;
+    }
+
+    /**
+     * Sets the cloud region the client sends requests to.
+     *
+     * @param region the region, or {@code null} when not configured
+     * @return this builder
+     */
+    public Builder region(String region) {
+      this.region = region;
+      return this;
+    }
+
+    /**
+     * Sets the caller's service ID.
+     *
+     * @param serviceId the service ID, or {@code null} to fall back to the OpenTelemetry service
+     *     name
+     * @return this builder
+     * @throws InvalidArgumentException if the service ID is invalid
+     */
+    public Builder serviceId(String serviceId) {
+      this.serviceId = validateServiceId(serviceId);
+      return this;
+    }
+
+    /**
+     * Sets the OpenTelemetry instance to record to.
+     *
+     * @param openTelemetry the instance, or {@code null} to use {@link GlobalOpenTelemetry}
+     * @return this builder
+     */
+    public Builder openTelemetry(OpenTelemetry openTelemetry) {
+      this.openTelemetry = openTelemetry;
+      return this;
+    }
+
+    /**
+     * Builds the metrics, or returns {@link #disabled()} when metrics are not enabled.
+     *
+     * @return the client's metrics
+     */
+    public ClientMetrics build() {
+      boolean resolved =
+          enabled != null ? enabled : MultiCloudJObservability.isMetricsEnabledByDefault();
+      return resolved ? new ClientMetrics(this) : DISABLED;
+    }
+  }
+}

@@ -5,55 +5,55 @@ import com.google.api.client.http.HttpTransport;
 import com.google.api.client.http.LowLevelHttpRequest;
 import com.google.api.client.http.LowLevelHttpResponse;
 import com.google.auth.http.HttpTransportFactory;
-import com.salesforce.multicloudj.common.observability.RequestTelemetry;
-import io.opentelemetry.context.Context;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
+import com.salesforce.multicloudj.common.observability.RequestOutcome;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.SocketTimeoutException;
 
 /**
- * An {@link HttpTransport} that records {@link RequestTelemetry} for every HTTP request sent
- * through the transport it wraps.
+ * An {@link HttpTransport} that records a {@link ClientMetrics} request measurement for every HTTP
+ * request sent through the transport it wraps.
  *
  * <p>google-http-client builds and executes a new low-level request for each attempt, including
- * retries driven by {@code HttpRequest} back-off handlers, so each attempt becomes its own span and
- * duration measurement. The client does not expose the attempt number to the transport, so it is
- * reported as unknown. The measured duration ends when response headers are received; reading the
+ * retries driven by {@code HttpRequest} back-off handlers, so each attempt is its own measurement.
+ * The outcome is classified from the HTTP status code, so throttling is recognized when the
+ * service returns 429. The measured duration ends when response headers are received; reading the
  * response body is not included.
  *
- * <p>Use {@link #wrap(HttpTransportFactory, RequestTelemetry)} to instrument every transport that
+ * <p>Use {@link #wrap(HttpTransportFactory, ClientMetrics)} to instrument every transport that
  * google-auth-library credentials and the SDK's own HTTP calls create.
  */
-public final class GcpRequestTelemetryHttpTransport extends HttpTransport {
+public final class GcpRequestMetricsHttpTransport extends HttpTransport {
 
   // HttpTransport#buildRequest is protected and the concrete transports are final, so a
   // delegating transport can only reach the wrapped transport's implementation reflectively.
   private static final Method BUILD_REQUEST = lookUpBuildRequest();
 
   private final HttpTransport delegate;
-  private final RequestTelemetry telemetry;
+  private final ClientMetrics metrics;
 
-  public GcpRequestTelemetryHttpTransport(HttpTransport delegate, RequestTelemetry telemetry) {
+  public GcpRequestMetricsHttpTransport(HttpTransport delegate, ClientMetrics metrics) {
     this.delegate = delegate;
-    this.telemetry = telemetry;
+    this.metrics = metrics;
   }
 
   /**
-   * Returns a factory whose transports record request telemetry around the transports {@code
+   * Returns a factory whose transports record request metrics around the transports {@code
    * delegate} creates.
    *
    * @param delegate the factory creating the underlying transports
-   * @param telemetry the telemetry to record attempts to
+   * @param metrics the metrics to record requests to
    * @return the instrumented factory
    */
-  public static HttpTransportFactory wrap(
-      HttpTransportFactory delegate, RequestTelemetry telemetry) {
-    return () -> new GcpRequestTelemetryHttpTransport(delegate.create(), telemetry);
+  public static HttpTransportFactory wrap(HttpTransportFactory delegate, ClientMetrics metrics) {
+    return () -> new GcpRequestMetricsHttpTransport(delegate.create(), metrics);
   }
 
   @Override
   protected LowLevelHttpRequest buildRequest(String method, String url) throws IOException {
-    return new TelemetryRequest(delegateBuildRequest(method, url), method, new GenericUrl(url));
+    return new MeasuredRequest(delegateBuildRequest(method, url), method, new GenericUrl(url));
   }
 
   @Override
@@ -107,12 +107,12 @@ public final class GcpRequestTelemetryHttpTransport extends HttpTransport {
     }
   }
 
-  private final class TelemetryRequest extends LowLevelHttpRequest {
+  private final class MeasuredRequest extends LowLevelHttpRequest {
     private final LowLevelHttpRequest delegateRequest;
     private final String method;
     private final GenericUrl url;
 
-    private TelemetryRequest(LowLevelHttpRequest delegateRequest, String method, GenericUrl url) {
+    private MeasuredRequest(LowLevelHttpRequest delegateRequest, String method, GenericUrl url) {
       this.delegateRequest = delegateRequest;
       this.method = method;
       this.url = url;
@@ -142,16 +142,20 @@ public final class GcpRequestTelemetryHttpTransport extends HttpTransport {
       delegateRequest.setContentType(getContentType());
       delegateRequest.setStreamingContent(getStreamingContent());
 
-      String host = url.getHost();
-      RequestTelemetry.Attempt attempt =
-          telemetry.startAttempt(Context.current(), method + " " + host, 0, method, host);
+      ClientMetrics.RequestTimer timer = metrics.startRequest(method + " " + url.getHost());
       try {
         LowLevelHttpResponse response = delegateRequest.execute();
         int statusCode = response.getStatusCode();
-        attempt.end(statusCode, statusCode >= 400 ? String.valueOf(statusCode) : null);
+        timer.end(statusCode, RequestOutcome.fromHttpStatus(statusCode));
         return response;
-      } catch (IOException | RuntimeException e) {
-        attempt.end(null, e.getClass().getName());
+      } catch (SocketTimeoutException e) {
+        timer.end(null, RequestOutcome.TIMEOUT);
+        throw e;
+      } catch (IOException e) {
+        timer.end(null, RequestOutcome.TRANSPORT_ERROR);
+        throw e;
+      } catch (RuntimeException e) {
+        timer.end(null, RequestOutcome.UNKNOWN);
         throw e;
       }
     }
