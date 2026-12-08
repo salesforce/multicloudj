@@ -1,5 +1,6 @@
 package com.salesforce.multicloudj.common.aws;
 
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.time.Instant;
@@ -25,6 +26,9 @@ public class RefreshableSessionCredentialsProvider implements AwsCredentialsProv
   private final Supplier<StsCredentials> credentialsSupplier;
 
   public RefreshableSessionCredentialsProvider(Supplier<StsCredentials> credentialsSupplier) {
+    if (credentialsSupplier == null) {
+      throw new InvalidArgumentException("credentialsSupplier must not be null");
+    }
     this.credentialsSupplier = credentialsSupplier;
   }
 

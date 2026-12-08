@@ -174,6 +174,40 @@ public class CredentialsOverriderTest {
   }
 
   @Test
+  public void testTheConstructorValidatesTheBuilderLikeBuild() {
+    Supplier<StsCredentials> supplier = CredentialsOverriderTest::suppliedCredentials;
+    CredentialsOverrider.Builder[] invalid = {
+      new CredentialsOverrider.Builder(CredentialsType.SESSION)
+          .withSessionCredentials(new StsCredentials("key", "secret", "token"))
+          .withSessionCredentialsSupplier(supplier),
+      new CredentialsOverrider.Builder(CredentialsType.ASSUME_ROLE)
+          .withSessionCredentialsSupplier(supplier),
+      new CredentialsOverrider.Builder(CredentialsType.ASSUME_ROLE)
+          .withRefreshWaitTimeout(Duration.ofSeconds(5)),
+      new CredentialsOverrider.Builder(CredentialsType.SESSION)
+          .withRefreshWaitTimeout(Duration.ofSeconds(5)),
+      new CredentialsOverrider.Builder(CredentialsType.SESSION)
+          .withSessionCredentialsSupplier(supplier)
+          .withRefreshWaitTimeout(Duration.ZERO),
+      new CredentialsOverrider.Builder(CredentialsType.SESSION)
+          .withSessionCredentialsSupplier(supplier)
+          .withRefreshWaitTimeout(Duration.ofSeconds(-1))
+    };
+    for (CredentialsOverrider.Builder builder : invalid) {
+      Assertions.assertThrows(
+          InvalidArgumentException.class, () -> new CredentialsOverrider(builder));
+    }
+
+    CredentialsOverrider valid =
+        new CredentialsOverrider(
+            new CredentialsOverrider.Builder(CredentialsType.SESSION)
+                .withSessionCredentialsSupplier(supplier)
+                .withRefreshWaitTimeout(Duration.ofSeconds(5)));
+    Assertions.assertNotNull(valid.getSessionCredentialsSupplier());
+    Assertions.assertEquals(Duration.ofSeconds(5), valid.getRefreshWaitTimeout());
+  }
+
+  @Test
   public void testSessionWithNeitherFixedCredentialsNorSupplierIsStillAccepted() {
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION).build();

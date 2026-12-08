@@ -42,6 +42,7 @@ public class CredentialsOverrider {
   private final Supplier<StsCredentials> refreshingSupplier;
 
   public CredentialsOverrider(Builder builder) {
+    builder.validate();
     this.type = builder.type;
     this.sessionCredentials = builder.sessionCredentials;
     this.role = builder.role;
@@ -159,7 +160,6 @@ public class CredentialsOverrider {
     }
 
     public CredentialsOverrider build() {
-      validate();
       return new CredentialsOverrider(this);
     }
 

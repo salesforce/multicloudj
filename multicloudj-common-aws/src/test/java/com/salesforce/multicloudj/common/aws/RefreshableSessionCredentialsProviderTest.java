@@ -1,5 +1,6 @@
 package com.salesforce.multicloudj.common.aws;
 
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
@@ -37,6 +38,16 @@ public class RefreshableSessionCredentialsProviderTest {
             .withSessionCredentialsSupplier(supplier)
             .build();
     return CredentialsProvider.getCredentialsProvider(overrider, Region.US_WEST_2);
+  }
+
+  @Test
+  public void testTheConstructorRequiresASupplier() {
+    Assertions.assertThrows(
+        InvalidArgumentException.class, () -> new RefreshableSessionCredentialsProvider(null));
+
+    RefreshableSessionCredentialsProvider provider =
+        new RefreshableSessionCredentialsProvider(() -> credentials("key", "secret", "token"));
+    Assertions.assertEquals("key", provider.resolveCredentials().accessKeyId());
   }
 
   @Test
