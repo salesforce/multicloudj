@@ -381,6 +381,69 @@ class RefreshingCredentialsSupplierTest {
   }
 
   @Test
+  void aRememberedFailureDoesNotOutlastABackwardClockStep() {
+    RuntimeException failure = new IllegalStateException("issuer unavailable");
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().thenFail(failure).thenReturn(fresh("v1"));
+    RefreshingCredentialsSupplier refreshingSupplier = refreshingSupplierFor(supplier);
+    UnknownException first =
+        Assertions.assertThrows(UnknownException.class, refreshingSupplier::get);
+
+    clock.advance(Duration.ofSeconds(5));
+    Assertions.assertSame(
+        first, Assertions.assertThrows(UnknownException.class, refreshingSupplier::get));
+    Assertions.assertEquals(1, supplier.calls());
+
+    clock.advance(Duration.ofHours(-1));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+  }
+
+  @Test
+  void aRetryAfterAFailedRefreshDoesNotOutlastABackwardClockStep() {
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .thenReturn(fresh("v1"))
+            .thenFail(new IllegalStateException("down"))
+            .thenFail(new IllegalStateException("still down"))
+            .thenReturn(fresh("v2"));
+    RefreshingCredentialsSupplier refreshingSupplier = refreshingSupplierFor(supplier);
+    refreshingSupplier.get();
+    clock.advance(REFRESH_DELAY);
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(Duration.ofSeconds(5));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(Duration.ofHours(-1));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
+
+    clock.advance(RefreshingCredentialsSupplier.RETRY_SPACING.minusNanos(1));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertEquals("v2", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(4, supplier.calls());
+  }
+
+  @Test
+  void aFreshSnapshotIsNotRefreshedEarlyWhenTheClockStepsBack() {
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().thenReturn(fresh("v1")).thenReturn(fresh("v2"));
+    RefreshingCredentialsSupplier refreshingSupplier = refreshingSupplierFor(supplier);
+    refreshingSupplier.get();
+
+    clock.advance(Duration.ofHours(-1));
+
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(1, supplier.calls());
+  }
+
+  @Test
   void nullFromSupplierOnRefreshKeepsServingLastGood() {
     ScriptedSupplier supplier =
         new ScriptedSupplier().thenReturn(fresh("v1")).then(() -> null);

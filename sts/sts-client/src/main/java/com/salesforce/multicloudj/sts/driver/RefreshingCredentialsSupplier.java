@@ -78,7 +78,8 @@ import java.util.function.Supplier;
  * failure. The lock is released either way.
  *
  * <p>Times are read from the system UTC clock, which is not monotonic. A backwards clock jump
- * extends how long credentials are served.
+ * extends how long credentials are served. It does not extend a retry window: a remembered failure
+ * or a retry time that lies more than ten seconds ahead is treated as elapsed.
  */
 final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
 
@@ -141,7 +142,7 @@ final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
   public StsCredentials get() {
     Snapshot current = snapshot;
     Instant now = clock.instant();
-    if (current != null && now.isBefore(current.refreshAt)) {
+    if (current != null && !current.refreshDue(now)) {
       return current.credentials;
     }
     if (current != null && now.isBefore(current.servableUntil)) {
@@ -186,7 +187,7 @@ final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
   private StsCredentials refreshWhileLocked() {
     Snapshot current = snapshot;
     Instant now = clock.instant();
-    if (current != null && now.isBefore(current.refreshAt)) {
+    if (current != null && !current.refreshDue(now)) {
       return current.credentials;
     }
     boolean previousServable = current != null && now.isBefore(current.servableUntil);
@@ -213,7 +214,7 @@ final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
 
   private void throwIfBackingOff(Instant now) {
     Failure failure = lastFailure;
-    if (failure != null && now.isBefore(failure.retryAt)) {
+    if (failure != null && failure.backsOff(now)) {
       throw failure.exception;
     }
   }
@@ -285,23 +286,52 @@ final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
       this.exception = exception;
       this.retryAt = retryAt;
     }
+
+    /**
+     * Whether callers at {@code now} still get the remembered failure. A retry time more than one
+     * {@link #RETRY_SPACING} ahead can only come from the wall clock having moved backwards, and
+     * would otherwise suppress the supplier until the clock catches up, so the window has ended.
+     */
+    private boolean backsOff(Instant now) {
+      return now.isBefore(retryAt) && Duration.between(now, retryAt).compareTo(RETRY_SPACING) <= 0;
+    }
   }
 
   private static final class Snapshot {
     private final StsCredentials credentials;
     private final Instant refreshAt;
     private final Instant servableUntil;
+    private final boolean retrying;
 
     private Snapshot(StsCredentials credentials, Instant refreshAt, Instant servableUntil) {
+      this(credentials, refreshAt, servableUntil, false);
+    }
+
+    private Snapshot(
+        StsCredentials credentials, Instant refreshAt, Instant servableUntil, boolean retrying) {
       this.credentials = credentials;
       this.refreshAt = refreshAt;
       this.servableUntil = servableUntil;
+      this.retrying = retrying;
     }
 
     /** Same credentials, next refresh attempt at {@code retryAt} but never past the cutoff. */
     private Snapshot retryAt(Instant retryAt) {
       Instant next = retryAt.isAfter(servableUntil) ? servableUntil : retryAt;
-      return new Snapshot(credentials, next, servableUntil);
+      return new Snapshot(credentials, next, servableUntil, true);
+    }
+
+    /**
+     * Whether a refresh is due at {@code now}. The retry time of a failed refresh is at most one
+     * {@link #RETRY_SPACING} ahead unless the wall clock has moved backwards, in which case it is
+     * treated as reached instead of delaying the retry until the clock catches up. The refresh time
+     * of a snapshot that is not retrying is legitimately far ahead and is never shortened.
+     */
+    private boolean refreshDue(Instant now) {
+      if (!now.isBefore(refreshAt)) {
+        return true;
+      }
+      return retrying && Duration.between(now, refreshAt).compareTo(RETRY_SPACING) > 0;
     }
   }
 }
