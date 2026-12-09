@@ -24,8 +24,9 @@ import java.util.function.Supplier;
  * snapshot is replaced as a whole, so readers never observe a partly updated state.
  *
  * <p>Timing is driven by the expiration the supplier reports ({@link
- * StsCredentials#getExpiration()}), which is mandatory. Credentials are refreshed after 80% of
- * their remaining lifetime has elapsed, measured from the moment the supplier returns, and are
+ * StsCredentials#getExpiration()}), which is mandatory. Credentials are refreshed shortly before
+ * they expire: a fifth of their remaining lifetime before the expiration, but at most five
+ * minutes, with the remaining lifetime measured from the moment the supplier returns. They are
  * never served at or after the expiration. A supplier whose credentials do not expire should
  * report the instant at which it wants to be asked again, which then also acts as the hard cutoff.
  *
@@ -91,8 +92,18 @@ final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
 
   static final Duration MIN_REFRESH_SPACING = Duration.ofSeconds(1);
 
-  /** Share of the remaining lifetime, in percent, after which credentials are refreshed. */
-  static final int REFRESH_LIFETIME_PERCENT = 80;
+  /**
+   * The longest time before the expiration at which credentials are refreshed. The margin is
+   * capped so that long-lived credentials are not replaced hours before they expire.
+   */
+  static final Duration PREFETCH_BUFFER = Duration.ofMinutes(5);
+
+  /**
+   * Credentials with less than {@code PREFETCH_FRACTION_DIVISOR} times the {@link #PREFETCH_BUFFER}
+   * left are refreshed this fraction of their remaining lifetime before they expire, so that short
+   * credentials still have time left to retry a failed refresh.
+   */
+  static final int PREFETCH_FRACTION_DIVISOR = 5;
 
   private final Supplier<StsCredentials> supplier;
   private final Duration refreshWaitTimeout;
@@ -262,8 +273,12 @@ final class RefreshingCredentialsSupplier implements Supplier<StsCredentials> {
           "The refreshable session credentials supplier returned credentials that expired at "
               + expiration);
     }
-    Duration untilRefresh =
-        Duration.between(after, expiration).multipliedBy(REFRESH_LIFETIME_PERCENT).dividedBy(100);
+    Duration remaining = Duration.between(after, expiration);
+    Duration prefetch = remaining.dividedBy(PREFETCH_FRACTION_DIVISOR);
+    if (prefetch.compareTo(PREFETCH_BUFFER) > 0) {
+      prefetch = PREFETCH_BUFFER;
+    }
+    Duration untilRefresh = remaining.minus(prefetch);
     if (untilRefresh.compareTo(MIN_REFRESH_SPACING) < 0) {
       untilRefresh = MIN_REFRESH_SPACING;
     }

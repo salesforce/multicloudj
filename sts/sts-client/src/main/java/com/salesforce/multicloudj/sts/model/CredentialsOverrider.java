@@ -23,7 +23,8 @@ import lombok.Getter;
  * the SDK calls the supplier again when the credentials it last returned need refreshing, so
  * long-lived clients keep working after those credentials expire. The credentials the supplier
  * returns must carry an expiration ({@link StsCredentials#getExpiration()}): they are refreshed
- * after 80% of their remaining lifetime has elapsed and are never used at or after the expiration.
+ * shortly before they expire, a fifth of their remaining lifetime before the expiration but at
+ * most five minutes, and are never used at or after the expiration.
  * A supplier whose credentials do not expire should report the instant at which it wants to be
  * asked again. Refreshing is lazy and driven by use: a client that is idle does not call the
  * supplier.
@@ -113,8 +114,9 @@ public class CredentialsOverrider {
      * {@link #withSessionCredentials(StsCredentials)}.
      *
      * <p>The returned credentials must carry a non-blank security token and an expiration in the
-     * future; the SDK refreshes them after 80% of their remaining lifetime and never uses them at
-     * or after the expiration. A result without a security token counts as a failed fetch; the
+     * future; the SDK refreshes them shortly before they expire, a fifth of their remaining
+     * lifetime before the expiration but at most five minutes, and never uses them at or after the
+     * expiration. A result without a security token counts as a failed fetch; the
      * previous credentials stay in use only while they are servable. A supplier whose credentials
      * do not expire should return the instant at which it wants to be asked again as the
      * expiration.
@@ -124,10 +126,10 @@ public class CredentialsOverrider {
      * secret. Some providers also sign with the access key id and secret. For those, a result with
      * a blank id or secret is rejected when it is used, but the SDK has already accepted it, so it
      * replaces the previous credentials: every request fails with a non-retryable {@code
-     * UnAuthorizedException} naming the missing field until the next refresh, about 80% of the new
-     * credentials' lifetime later, and the supplier is not asked again before then. A supplier
-     * must therefore return a non-blank access key id and secret unless the cloud it targets
-     * documents that only the security token is used.
+     * UnAuthorizedException} naming the missing field until the next refresh, which is shortly
+     * before the new credentials expire, and the supplier is not asked again before then. A
+     * supplier must therefore return a non-blank access key id and secret unless the cloud it
+     * targets documents that only the security token is used.
      *
      * <p>The supplier chooses how its failures are reported. A {@code SubstrateSdkException} it
      * throws reaches the caller as is, so the supplier picks the type and retryable flag, for

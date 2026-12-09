@@ -22,17 +22,18 @@ public final class RefreshingCredentialsSuppliers {
    * The user's supplier is called lazily, and at most once at a time.
    *
    * <p>Every result must carry a non-blank security token and an expiration in the future. The
-   * credentials are refreshed once 80% of their remaining lifetime has elapsed and are never
-   * served at or after their expiration. A supplier whose credentials do not expire should report
-   * the instant at which it wants to be asked again.
+   * credentials are refreshed shortly before they expire, a fifth of their remaining lifetime
+   * before the expiration but at most five minutes, and are never served at or after their
+   * expiration. A supplier whose credentials do not expire should report the instant at which it
+   * wants to be asked again.
    *
    * <p>The credentials must also be complete for the cloud they will be used with. Only the
    * security token and the expiration are checked here, because some clouds need no access key id
    * or secret. Some providers also sign with the access key id and secret. For those, a result
    * with a blank id or secret is rejected when it is used, but it has already been accepted here,
    * so it replaces the previous credentials: every request fails with a non-retryable {@link
-   * UnAuthorizedException} naming the missing field until the next refresh, about 80% of the new
-   * credentials' lifetime later, and the user's supplier is not asked again before then. A
+   * UnAuthorizedException} naming the missing field until the next refresh, which is shortly
+   * before the new credentials expire, and the user's supplier is not asked again before then. A
    * supplier must therefore return a non-blank access key id and secret unless the cloud it
    * targets documents that only the security token is used.
    *

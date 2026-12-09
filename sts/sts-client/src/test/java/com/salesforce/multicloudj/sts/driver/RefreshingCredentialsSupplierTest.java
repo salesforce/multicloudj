@@ -749,6 +749,86 @@ class RefreshingCredentialsSupplierTest {
   }
 
   @Test
+  void credentialsAreRefreshedAFifthOfTheirLifetimeBeforeExpiryButAtMostFiveMinutes() {
+    Object[][] cases = {
+      {Duration.ofSeconds(60), Duration.ofSeconds(48)},
+      {Duration.ofMinutes(10), Duration.ofMinutes(8)},
+      {Duration.ofMinutes(25), Duration.ofMinutes(20)},
+      {Duration.ofMinutes(26), Duration.ofMinutes(21)},
+      {Duration.ofMinutes(60), Duration.ofMinutes(55)},
+      {Duration.ofHours(12), Duration.ofHours(11).plusMinutes(55)}
+    };
+    for (Object[] testCase : cases) {
+      Duration lifetime = (Duration) testCase[0];
+      Duration refreshAfter = (Duration) testCase[1];
+      ScriptedSupplier supplier =
+          new ScriptedSupplier()
+              .then(() -> expiring("v1", lifetime))
+              .then(() -> expiring("v2", lifetime));
+      RefreshingCredentialsSupplier refreshingSupplier = refreshingSupplierFor(supplier);
+      refreshingSupplier.get();
+
+      clock.advance(refreshAfter.minusNanos(1));
+      Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId(), lifetime.toString());
+      Assertions.assertEquals(1, supplier.calls(), lifetime.toString());
+
+      clock.advance(Duration.ofNanos(1));
+      Assertions.assertEquals("v2", refreshingSupplier.get().getAccessKeyId(), lifetime.toString());
+      Assertions.assertEquals(2, supplier.calls(), lifetime.toString());
+    }
+  }
+
+  @Test
+  void aVeryLongLivedResultDoesNotOverflowTheRefreshTime() {
+    ScriptedSupplier supplier =
+        new ScriptedSupplier()
+            .then(() -> new StsCredentials("v1", "secret", "token", Instant.MAX))
+            .thenReturn(fresh("v2"));
+    RefreshingCredentialsSupplier refreshingSupplier = refreshingSupplierFor(supplier);
+
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    clock.advance(Duration.ofDays(365 * 1000L));
+
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(1, supplier.calls());
+  }
+
+  @Test
+  void aLongLivedResultKeepsBeingServedUntilItsExactExpirationWhileRefreshesFail() {
+    Duration lifetime = Duration.ofMinutes(60);
+    RuntimeException failure = new IllegalStateException("down");
+    ScriptedSupplier supplier =
+        new ScriptedSupplier().then(() -> expiring("v1", lifetime)).thenFail(failure);
+    RefreshingCredentialsSupplier refreshingSupplier = refreshingSupplierFor(supplier);
+    refreshingSupplier.get();
+
+    clock.advance(Duration.ofMinutes(55));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(RefreshingCredentialsSupplier.RETRY_SPACING.minusNanos(1));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(2, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(3, supplier.calls());
+
+    clock.advance(
+        lifetime
+            .minus(Duration.ofMinutes(55))
+            .minus(RefreshingCredentialsSupplier.RETRY_SPACING)
+            .minusNanos(1));
+    Assertions.assertEquals("v1", refreshingSupplier.get().getAccessKeyId());
+    Assertions.assertEquals(4, supplier.calls());
+
+    clock.advance(Duration.ofNanos(1));
+    UnknownException thrown =
+        Assertions.assertThrows(UnknownException.class, refreshingSupplier::get);
+    Assertions.assertSame(failure, thrown.getCause());
+  }
+
+  @Test
   void aShortLivedResultIsRefreshedAtMostOncePerMinimumSpacingWhileServable() {
     Duration lifetime = Duration.ofMillis(1250).minusNanos(1);
     ScriptedSupplier supplier =
@@ -1156,7 +1236,7 @@ class RefreshingCredentialsSupplierTest {
     RefreshingCredentialsSupplier refreshingSupplier = refreshingSupplierFor(supplier);
     refreshingSupplier.get();
 
-    // 40 s of lifetime remain when the call returns, so the refresh is due 80% of that later.
+    // 40 s of lifetime remain when the call returns, so the refresh is due 8 s before the end.
     clock.advance(Duration.ofSeconds(31));
     Assertions.assertEquals("slow", refreshingSupplier.get().getAccessKeyId());
     Assertions.assertEquals(1, supplier.calls());

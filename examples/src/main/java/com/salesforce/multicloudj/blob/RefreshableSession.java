@@ -63,8 +63,8 @@ public class RefreshableSession {
     // keep it quick and make it safe to call repeatedly.
     Supplier<StsCredentials> credentialsSupplier = () -> fetchCredentials(credentialsFile);
 
-    // The SDK refreshes the credentials after 80% of their remaining lifetime has elapsed, as
-    // reported by the expiration the supplier returns.
+    // The SDK refreshes the credentials shortly before the expiration the supplier returns: a fifth
+    // of their remaining lifetime before it, but at most five minutes.
     CredentialsOverrider overrider =
         new CredentialsOverrider.Builder(CredentialsType.SESSION)
             .withSessionCredentialsSupplier(credentialsSupplier)
