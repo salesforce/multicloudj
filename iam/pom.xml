@@ -15,6 +15,7 @@
         <module>iam-client</module>
         <module>iam-gcp</module>
         <module>iam-aws</module>
+        <module>iam-ali</module>
     </modules>
     <dependencies>
         <dependency>
