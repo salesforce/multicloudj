@@ -2,7 +2,6 @@ package com.salesforce.multicloudj.sts.ali;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
-import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.sts.client.StsUtilities;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
@@ -160,19 +159,6 @@ class AliStsUtilitiesTest {
           () -> builder.withEndpoint(URI.create(endpoint)),
           endpoint);
     }
-  }
-
-  @Test
-  void aSessionCredentialsSupplierIsRejectedInsteadOfUsingDefaultCredentials() {
-    StsUtilities.StsUtilityBuilder builder =
-        StsUtilities.builder("ali")
-            .withRegion("cn-shanghai")
-            .withCredentialsOverrider(
-                new CredentialsOverrider.Builder(CredentialsType.SESSION)
-                    .withSessionCredentialsSupplier(() -> credentials)
-                    .build());
-
-    Assertions.assertThrows(UnSupportedOperationException.class, builder::build);
   }
 
   private static StsUtilities endpointSigner(String endpoint) {

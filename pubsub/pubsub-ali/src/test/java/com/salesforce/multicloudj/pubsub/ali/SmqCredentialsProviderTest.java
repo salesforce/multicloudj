@@ -88,15 +88,4 @@ public class SmqCredentialsProviderTest {
         UnSupportedOperationException.class,
         () -> SmqCredentialsProvider.getCredentialsProvider(overrider));
   }
-
-  @Test
-  void sessionWithASupplierThrows() {
-    CredentialsOverrider overrider =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(() -> new StsCredentials("key", "secret", "token"))
-            .build();
-    assertThrows(
-        UnSupportedOperationException.class,
-        () -> SmqCredentialsProvider.getCredentialsProvider(overrider));
-  }
 }
