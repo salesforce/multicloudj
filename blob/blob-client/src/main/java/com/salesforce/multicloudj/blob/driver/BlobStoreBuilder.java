@@ -44,6 +44,7 @@ public abstract class BlobStoreBuilder<T extends SdkService> implements SdkProvi
   private String quotaProjectId;
   private TracingPolicy tracingPolicy;
   private Boolean grpcEnabled;
+  private Boolean singleRequestUploadEnabled;
 
   public BlobStoreBuilder<T> providerId(String providerId) {
     this.providerId = providerId;
@@ -417,6 +418,26 @@ public abstract class BlobStoreBuilder<T extends SdkService> implements SdkProvi
    */
   public BlobStoreBuilder<T> withGrpcEnabled(Boolean grpcEnabled) {
     this.grpcEnabled = grpcEnabled;
+    return this;
+  }
+
+  /**
+   * Method to request that small uploads be sent in a single request. Providers that open an
+   * upload session before sending data will send small uploads in one request instead; providers
+   * that already upload in a single request ignore this setting.
+   *
+   * <p>When left unset (the default), uploads behave as before, so existing callers see no
+   * behavior change.
+   *
+   * <p>Retry note: a single-request upload may not be retried on transient failures unless the
+   * upload is conditional (for example {@code createIfAbsent}), because the provider SDK treats an
+   * unconditional single-request write as non-idempotent.
+   *
+   * @param singleRequestUploadEnabled whether to send small uploads in a single request
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withSingleRequestUploadEnabled(Boolean singleRequestUploadEnabled) {
+    this.singleRequestUploadEnabled = singleRequestUploadEnabled;
     return this;
   }
 }

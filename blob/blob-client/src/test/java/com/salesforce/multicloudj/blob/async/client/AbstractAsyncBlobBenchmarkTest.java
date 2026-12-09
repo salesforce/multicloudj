@@ -84,9 +84,9 @@ import org.slf4j.LoggerFactory;
  * <p>JMH forks the whole trial per method, so each fork runs exactly one {@code @Benchmark}.
  * {@code @Setup} stages only what that method reads (see {@link #stageFor(String)}).
  *
- * <p>Intentionally avoids {@code @Setup(Level.Invocation)} because JMH does not reliably invoke
- * it on every worker thread in Throughput mode. Per-invocation resources are set up inside the
- * benchmark methods themselves.
+ * <p>The delete benchmarks stage their targets in {@code @Setup(Level.Invocation)} on per-thread
+ * nested states, which keeps staging out of the measured region. Other benchmarks set up
+ * per-invocation resources inside the benchmark methods themselves.
  */
 @BenchmarkMode({Mode.Throughput, Mode.SampleTime})
 @OutputTimeUnit(TimeUnit.SECONDS)
@@ -203,6 +203,10 @@ public abstract class AbstractAsyncBlobBenchmarkTest {
   private String bucketName;
   private Harness harness;
 
+  // JMH cannot inject the abstract benchmark state into a nested state, so the trial setup
+  // publishes itself here for per-invocation staging. Each fork runs a single trial.
+  private static volatile AbstractAsyncBlobBenchmarkTest activeBenchmark;
+
   public interface Harness extends AutoCloseable {
     AsyncBlobStore createAsyncBlobStore();
   }
@@ -267,6 +271,7 @@ public abstract class AbstractAsyncBlobBenchmarkTest {
       initPayloads();
       dirTempRoot = Files.createTempDirectory("mcj-async-dir-bench-");
       stageFor(benchmarkMethod(params));
+      activeBenchmark = this;
     } catch (IOException e) {
       throw new RuntimeException("Failed to setup async benchmark", e);
     }
@@ -334,6 +339,7 @@ public abstract class AbstractAsyncBlobBenchmarkTest {
 
   @TearDown(Level.Trial)
   public void teardownBenchmark() {
+    activeBenchmark = null;
     try {
       teardownDirectoryData();
       cleanupSingleObjectData();
@@ -679,46 +685,86 @@ public abstract class AbstractAsyncBlobBenchmarkTest {
     bh.consume(response);
   }
 
-  /**
-   * Delete-directory lifecycle: upload a small file set under a unique prefix, then delete the
-   * whole prefix in one {@code deleteDirectory} call. Async-only API with no prior benchmark.
-   * Single-threaded and upload-bundled — the shared @State precludes per-invocation staging of a
-   * delete-only prefix, so upload cost is included and documented rather than hidden.
-   */
-  @Benchmark
-  @Threads(1)
-  public void benchmarkDeleteDirectory(Blackhole bh) {
-    String prefix = DELETE_DIR_PREFIX + nextDeleteDirId.incrementAndGet() + "/";
-    for (int i = 0; i < DELETE_DIR_FILE_COUNT; i++) {
-      UploadRequest request =
-          new UploadRequest.Builder()
-              .withKey(prefix + "blob_" + i + ".dat")
-              .withContentLength(smallBlob.length)
-              .build();
-      asyncClient.upload(request, smallBlob).orTimeout(OP_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
+  /** Per-thread prefix staged with files before each {@code benchmarkDeleteDirectory} call. */
+  @State(Scope.Thread)
+  public static class DeleteDirectoryTarget {
+    private String prefix;
+
+    @Setup(Level.Invocation)
+    public void stage() {
+      prefix = activeBenchmark.uploadDeleteDirectoryTarget();
     }
-    asyncClient.deleteDirectory(prefix).orTimeout(OP_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
-    bh.consume(prefix);
   }
 
-  /**
-   * Bulk-delete lifecycle: upload a batch then delete it in one {@code delete(Collection)} call.
-   * Mirrors the sync suite's benchmarkBulkDelete for cross-suite parity. Single-threaded and
-   * upload-bundled by design (shared @State precludes delete-only staging).
-   */
-  @Benchmark
-  @Threads(1)
-  public void benchmarkBulkDelete(Blackhole bh) {
+  /** Per-thread batch staged before each {@code benchmarkBulkDelete} invocation. */
+  @State(Scope.Thread)
+  public static class BulkDeleteBatch {
+    private List<BlobIdentifier> ids;
+
+    @Setup(Level.Invocation)
+    public void stage() {
+      ids = activeBenchmark.uploadBulkDeleteBatch();
+    }
+  }
+
+  private String uploadDeleteDirectoryTarget() {
+    String prefix = DELETE_DIR_PREFIX + nextDeleteDirId.incrementAndGet() + "/";
+    List<String> keys = new ArrayList<>(DELETE_DIR_FILE_COUNT);
+    for (int i = 0; i < DELETE_DIR_FILE_COUNT; i++) {
+      keys.add(prefix + "blob_" + i + ".dat");
+    }
+    uploadAll(keys);
+    return prefix;
+  }
+
+  private List<BlobIdentifier> uploadBulkDeleteBatch() {
+    List<String> keys = new ArrayList<>(BULK_DELETE_BATCH);
     List<BlobIdentifier> ids = new ArrayList<>(BULK_DELETE_BATCH);
     for (int i = 0; i < BULK_DELETE_BATCH; i++) {
       String key = BULK_DELETE_PREFIX + nextBulkDeleteId.incrementAndGet() + ".dat";
-      UploadRequest request =
-          new UploadRequest.Builder().withKey(key).withContentLength(smallBlob.length).build();
-      asyncClient.upload(request, smallBlob).orTimeout(OP_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
+      keys.add(key);
       ids.add(new BlobIdentifier(key, null));
     }
-    asyncClient.delete(ids).orTimeout(OP_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
-    bh.consume(ids.size());
+    uploadAll(keys);
+    return ids;
+  }
+
+  private void uploadAll(List<String> keys) {
+    CompletableFuture<?>[] uploads =
+        keys.stream()
+            .map(
+                key ->
+                    asyncClient.upload(
+                        new UploadRequest.Builder()
+                            .withKey(key)
+                            .withContentLength(smallBlob.length)
+                            .build(),
+                        smallBlob))
+            .toArray(CompletableFuture[]::new);
+    CompletableFuture.allOf(uploads).orTimeout(OP_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
+  }
+
+  /**
+   * Deletes a pre-staged prefix of {@value #DELETE_DIR_FILE_COUNT} small files in one
+   * {@code deleteDirectory} call.
+   */
+  @Benchmark
+  @Threads(1)
+  public void benchmarkDeleteDirectory(DeleteDirectoryTarget target, Blackhole bh) {
+    asyncClient.deleteDirectory(target.prefix)
+        .orTimeout(OP_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
+    bh.consume(target.prefix);
+  }
+
+  /**
+   * Deletes a pre-staged batch of {@value #BULK_DELETE_BATCH} small objects in one
+   * {@code delete(Collection)} call.
+   */
+  @Benchmark
+  @Threads(1)
+  public void benchmarkBulkDelete(BulkDeleteBatch batch, Blackhole bh) {
+    asyncClient.delete(batch.ids).orTimeout(OP_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
+    bh.consume(batch.ids.size());
   }
 
   // ─── Single-object data setup/teardown helpers ───

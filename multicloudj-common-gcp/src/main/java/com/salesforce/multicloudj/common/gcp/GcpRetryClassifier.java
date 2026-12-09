@@ -1,7 +1,9 @@
 package com.salesforce.multicloudj.common.gcp;
 
+import com.google.api.client.http.HttpResponseException;
 import com.google.api.gax.rpc.ApiException;
 import com.google.cloud.BaseServiceException;
+import java.util.Set;
 
 /**
  * Classifies GCP SDK exceptions as retryable using the SDK's own native signals.
@@ -18,9 +20,14 @@ import com.google.cloud.BaseServiceException;
  *   <li>{@link BaseServiceException#isRetryable()} — common parent of every {@code
  *       google-cloud-*} service exception (Storage, BigQuery, Bigtable, etc.). Encodes the same
  *       retry guidance for clients built on the older {@code BaseService} stack.
+ *   <li>{@link HttpResponseException} status — for raw HTTP failures that no service exception
+ *       classified, using the status codes {@code google-cloud-storage} treats as retryable.
  * </ul>
  */
 public final class GcpRetryClassifier {
+
+  private static final Set<Integer> RETRYABLE_HTTP_STATUS_CODES =
+      Set.of(408, 429, 500, 502, 503, 504);
 
   private GcpRetryClassifier() {}
 
@@ -40,9 +47,22 @@ public final class GcpRetryClassifier {
       if (current instanceof BaseServiceException) {
         return ((BaseServiceException) current).isRetryable();
       }
+      if (current instanceof HttpResponseException) {
+        return classifyByStatusCode(((HttpResponseException) current).getStatusCode());
+      }
       current = current.getCause();
       depth++;
     }
     return null;
+  }
+
+  /**
+   * Classifies a raw HTTP status code.
+   *
+   * @param statusCode the HTTP response status
+   * @return {@code true} for 408, 429, 500, 502, 503 and 504, otherwise {@code false}
+   */
+  public static boolean classifyByStatusCode(int statusCode) {
+    return RETRYABLE_HTTP_STATUS_CODES.contains(statusCode);
   }
 }

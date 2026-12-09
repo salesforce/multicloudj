@@ -106,6 +106,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URL;
@@ -117,6 +118,7 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -130,6 +132,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
@@ -145,6 +148,9 @@ import org.apache.http.impl.client.HttpClientBuilder;
 @AutoService(AbstractBlobStore.class)
 public class GcpBlobStore extends AbstractBlobStore {
 
+  /** Uploads up to this size use a single multipart request instead of a resumable session. */
+  static final int SINGLE_REQUEST_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
+
   private static final String OBJECT_KEY_DIRECTORY_PREFIX_REGEX = "^.*/";
 
   private final Storage storage;
@@ -153,8 +159,11 @@ public class GcpBlobStore extends AbstractBlobStore {
   private final TransferManager transferManager;
   private final CloseableHttpClient ownedHttpClient;
   private final GcpTransformer transformer;
+  private final boolean singleRequestUploadEnabled;
   private final GcpAccessTokenSigner accessTokenSigner = new GcpAccessTokenSigner();
   private static final String TAG_PREFIX = "gcp-tag-";
+  private static final OffsetDateTime DISABLED_EXPIRATION =
+      OffsetDateTime.parse("2100-01-01T00:00:00Z");
   private static final String RESPONSE_CONTENT_DISPOSITION = "response-content-disposition";
 
   public GcpBlobStore() {
@@ -187,6 +196,7 @@ public class GcpBlobStore extends AbstractBlobStore {
     this.multipartUploadClient = mpuClient;
     this.transferManager = transferManager;
     this.transformer = builder.transformerSupplier.get(bucket);
+    this.singleRequestUploadEnabled = Boolean.TRUE.equals(builder.getSingleRequestUploadEnabled());
     this.ownedHttpClient = builder.ownedHttpClient;
     builder.ownedHttpClient = null;
   }
@@ -207,10 +217,37 @@ public class GcpBlobStore extends AbstractBlobStore {
     }
   }
 
+  /** When opted in, small uploads without a caller checksum skip the resumable session. */
+  private boolean canUploadInSingleRequest(UploadRequest uploadRequest) {
+    // storage.create recomputes MD5/CRC32C itself, so a caller-supplied checksum needs createFrom.
+    return singleRequestUploadEnabled && StringUtils.isEmpty(uploadRequest.getChecksumValue());
+  }
+
+  /** The client retries this request on transient errors only when createIfAbsent is set. */
+  private UploadResponse uploadInSingleRequest(UploadRequest uploadRequest, byte[] content) {
+    Blob blob =
+        storage.create(
+            transformer.toBlobInfo(uploadRequest),
+            content,
+            transformer.getBlobTargetOptions(uploadRequest));
+    return transformer.toUploadResponse(blob);
+  }
+
   @Override
   protected UploadResponse doUpload(UploadRequest uploadRequest, InputStream inputStream) {
     rejectUnsupportedChecksum(uploadRequest.getChecksumAlgorithm());
     try {
+      long declared = uploadRequest.getContentLength();
+      if (canUploadInSingleRequest(uploadRequest)
+          && declared > 0
+          && declared <= SINGLE_REQUEST_UPLOAD_MAX_BYTES) {
+        // One byte past the declared length detects a stream longer than declared.
+        byte[] head = inputStream.readNBytes((int) declared + 1);
+        if (head.length <= declared) {
+          return uploadInSingleRequest(uploadRequest, head);
+        }
+        inputStream = new SequenceInputStream(new ByteArrayInputStream(head), inputStream);
+      }
       // createFrom returns the committed Blob with server-populated generation, crc32c, and etag
       // already set, so the response can be built directly from it without a follow-up get().
       Blob blob =
@@ -227,6 +264,10 @@ public class GcpBlobStore extends AbstractBlobStore {
   @Override
   protected UploadResponse doUpload(UploadRequest uploadRequest, byte[] content) {
     rejectUnsupportedChecksum(uploadRequest.getChecksumAlgorithm());
+    if (canUploadInSingleRequest(uploadRequest)
+        && content.length <= SINGLE_REQUEST_UPLOAD_MAX_BYTES) {
+      return uploadInSingleRequest(uploadRequest, content);
+    }
     try {
       Blob blob =
           storage.createFrom(
@@ -500,8 +541,11 @@ public class GcpBlobStore extends AbstractBlobStore {
 
   @Override
   protected void doDelete(String key, String versionId) {
-    validateBucketExists(key);
-    storage.delete(transformer.toBlobId(bucket, key, versionId));
+    // GCS returns false for both a missing object and a missing bucket, so the bucket is probed
+    // only on that path to keep the common case to a single request.
+    if (!storage.delete(transformer.toBlobId(bucket, key, versionId))) {
+      validateBucketExists(key);
+    }
   }
 
   @Override
@@ -509,14 +553,18 @@ public class GcpBlobStore extends AbstractBlobStore {
     if (objects.isEmpty()) {
       return;
     }
-    // Probe with a key from the batch, not the bucket root: prefix-scoped credentials can list
-    // only under their allowed prefix, and every key the caller deletes is inside that scope.
-    validateBucketExists(objects.iterator().next().getKey());
     List<BlobId> blobIds =
         objects.stream()
             .map(obj -> transformer.toBlobId(bucket, obj.getKey(), obj.getVersionId()))
             .collect(Collectors.toList());
-    List<ItemFailure> failures = deleteBatch(blobIds);
+    AtomicBoolean anyAbsent = new AtomicBoolean();
+    List<ItemFailure> failures = deleteBatch(blobIds, anyAbsent);
+    // A missing bucket makes every item report false, so probe only when something was absent.
+    // The probe uses a key from the batch, not the bucket root: prefix-scoped credentials can
+    // list only under their allowed prefix, and every key the caller deletes is inside that scope.
+    if (anyAbsent.get()) {
+      validateBucketExists(objects.iterator().next().getKey());
+    }
     if (!failures.isEmpty()) {
       throw new BatchOperationException(failures);
     }
@@ -529,8 +577,10 @@ public class GcpBlobStore extends AbstractBlobStore {
    * <p>Batch delete is a JSON-API feature with no gRPC equivalent, so it runs on the HTTP client.
    * The client splits the batch into multiple HTTP requests when it exceeds the per-request call
    * limit.
+   *
+   * @param anyAbsent if non-null, set when the batch reports any blob as not existing
    */
-  private List<ItemFailure> deleteBatch(List<BlobId> blobIds) {
+  private List<ItemFailure> deleteBatch(List<BlobId> blobIds, AtomicBoolean anyAbsent) {
     List<ItemFailure> failures = new ArrayList<>();
     if (blobIds.isEmpty()) {
       return failures;
@@ -542,7 +592,11 @@ public class GcpBlobStore extends AbstractBlobStore {
           .notify(
               new BatchResult.Callback<Boolean, StorageException>() {
                 @Override
-                public void success(Boolean deleted) {}
+                public void success(Boolean deleted) {
+                  if (anyAbsent != null && !Boolean.TRUE.equals(deleted)) {
+                    anyAbsent.set(true);
+                  }
+                }
 
                 @Override
                 public void error(StorageException e) {
@@ -1009,10 +1063,83 @@ public class GcpBlobStore extends AbstractBlobStore {
         .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 
+  /**
+   * Stores logical tags in metadata and translates expiration-days into Custom-Time.
+   *
+   * <p>GCS lifecycle rules cannot match these metadata tags, and Custom-Time cannot be decreased
+   * by a metadata update. An earlier expiration therefore requires a server-side rewrite; the
+   * original expiration anchor is preserved separately.
+   *
+   * <p>A rewrite incurs a Class A operation charge and may incur retrieval and early-deletion
+   * charges. Minimum storage durations are 30 days for Nearline, 90 for Coldline, and 365 for
+   * Archive. Its new creation time also restarts lifecycle conditions based on object age,
+   * including storage class transitions and deletion.
+   *
+   * @see <a href="https://cloud.google.com/storage/pricing">Cloud Storage pricing</a>
+   */
   @Override
   protected void doSetTags(String key, Map<String, String> tags) {
     Blob blob = getRequiredBlob(transformer.toBlobId(key, null));
-    storage.update(toTagUpdate(blob, tags));
+    updateTags(blob, tags);
+  }
+
+  /**
+   * Removes tag metadata and postpones the expiration marker with a metadata update. Re-enabling
+   * expiration through setTags may require a rewrite, incurring operation, retrieval, and
+   * early-deletion charges and restarting lifecycle conditions based on object age; see
+   * {@link #doSetTags(String, Map)}.
+   */
+  @Override
+  protected void doDeleteTags(String key) {
+    Blob blob = getRequiredBlob(transformer.toBlobId(key, null));
+    Map<String, String> metadata = blob.getMetadata();
+    if (metadata == null || metadata.keySet().stream().noneMatch(k -> k.startsWith(TAG_PREFIX))) {
+      return;
+    }
+    updateTags(blob, Collections.emptyMap());
+  }
+
+  private void updateTags(Blob blob, Map<String, String> tags) {
+    BlobInfo updated = toTagUpdate(blob, tags);
+    OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
+    OffsetDateTime requested = updated.getCustomTimeOffsetDateTime();
+    if (existing != null && requested != null && requested.isBefore(existing)) {
+      // GCS rejects decreasing Custom-Time in a metadata update. A guarded server-side rewrite
+      // preserves the content and writable metadata while creating a new object generation.
+      Map<String, String> metadata = new HashMap<>(updated.getMetadata());
+      metadata.values().removeIf(Objects::isNull);
+      BlobInfo target =
+          updated.toBuilder()
+              .setBlobId(BlobId.of(blob.getBucket(), blob.getName()))
+              .setMetadata(metadata)
+              .build();
+      List<Storage.BlobTargetOption> options = new ArrayList<>();
+      options.add(Storage.BlobTargetOption.generationMatch(blob.getGeneration()));
+      options.add(Storage.BlobTargetOption.metagenerationMatch(blob.getMetageneration()));
+      if (blob.getKmsKeyName() != null) {
+        options.add(Storage.BlobTargetOption.kmsKeyName(blob.getKmsKeyName()));
+      }
+      storage
+          .copy(
+              Storage.CopyRequest.newBuilder()
+                  .setSource(blob.getBlobId())
+                  .setSourceOptions(
+                      Storage.BlobSourceOption.metagenerationMatch(blob.getMetageneration()))
+                  .setTarget(target, options)
+                  .build())
+          .getResult();
+      // Versioned buckets retain the source after replacement. Delete only that generation,
+      // after the rewrite completes; an already absent source is a successful cleanup.
+      storage.delete(
+          blob.getBlobId(),
+          Storage.BlobSourceOption.generationMatch(blob.getGeneration()),
+          Storage.BlobSourceOption.metagenerationMatch(blob.getMetageneration()));
+    } else {
+      storage.update(
+          updated,
+          Storage.BlobTargetOption.generationMatch(),
+          Storage.BlobTargetOption.metagenerationMatch());
+    }
   }
 
   private BlobInfo toTagUpdate(Blob blob, Map<String, String> tags) {
@@ -1034,33 +1161,52 @@ public class GcpBlobStore extends AbstractBlobStore {
       tags.forEach((tagName, tagValue) -> metadata.put(TAG_PREFIX + tagName, tagValue));
     }
 
-    Blob.Builder builder = blob.toBuilder().setMetadata(metadata);
+    Blob.Builder builder = blob.toBuilder();
 
-    // setTags replaces the full tag set, so reconcile the lifecycle-expiration marker when the
-    // reserved tag now carries a positive day count. The tag value is the number of days the object
-    // should live measured from its creation time, so the custom time anchors to creation and the
-    // daysSinceCustomTime bucket rule expires the object that many days after it was created.
-    // The Cloud Storage custom time can only be moved to a later point in time once set: it cannot
-    // be unset or brought earlier without rewriting the object. We therefore only stamp when this
-    // extends the eligibility date, and we never attempt to clear it. Consequently removing the
-    // reserved tag does not retract an expiration that was already scheduled.
+    // Expiration uses the original creation time even when a rewrite changes the generation.
     Integer expirationDays =
         tags != null
             ? GcpTransformer.parseExpirationDays(
                 tags.get(GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY))
             : null;
     if (expirationDays != null) {
-      OffsetDateTime creationTime = blob.getCreateTimeOffsetDateTime();
-      OffsetDateTime anchor =
-          creationTime != null ? creationTime : OffsetDateTime.now(ZoneOffset.UTC);
+      OffsetDateTime anchor = expirationAnchor(blob);
       OffsetDateTime expiry = anchor.plusDays(expirationDays);
+      builder.setCustomTimeOffsetDateTime(expiry);
       OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
-      if (existing == null || expiry.isAfter(existing)) {
-        builder.setCustomTimeOffsetDateTime(expiry);
+      if (existing != null && expiry.isBefore(existing)) {
+        // Non-tag metadata survives tag deletion and preserves the anchor across rewrites.
+        metadata.put(GcpTransformer.EXPIRATION_ANCHOR_METADATA_KEY, anchor.toString());
+      }
+    } else if (blob.getMetadata() != null
+        && GcpTransformer.parseExpirationDays(
+                blob.getMetadata().get(TAG_PREFIX + GcpConstants.LIFECYCLE_EXPIRATION_TAG_KEY))
+            != null) {
+      // A metadata update cannot clear Custom-Time. Postpone only an SDK expiration marker;
+      // unrelated Custom-Time values and deadlines already beyond the sentinel are preserved.
+      OffsetDateTime existing = blob.getCustomTimeOffsetDateTime();
+      if (existing != null && existing.isBefore(DISABLED_EXPIRATION)) {
+        builder.setCustomTimeOffsetDateTime(DISABLED_EXPIRATION);
       }
     }
 
-    return builder.build();
+    return builder.setMetadata(metadata).build();
+  }
+
+  private OffsetDateTime expirationAnchor(Blob blob) {
+    String stored =
+        blob.getMetadata() != null
+            ? blob.getMetadata().get(GcpTransformer.EXPIRATION_ANCHOR_METADATA_KEY)
+            : null;
+    if (stored != null) {
+      try {
+        return OffsetDateTime.parse(stored);
+      } catch (DateTimeParseException ignored) {
+        // Unparseable metadata cannot supply an anchor; a rewrite will persist a valid timestamp.
+      }
+    }
+    OffsetDateTime creationTime = blob.getCreateTimeOffsetDateTime();
+    return creationTime != null ? creationTime : OffsetDateTime.now(ZoneOffset.UTC);
   }
 
   @Override
@@ -1403,12 +1549,12 @@ public class GcpBlobStore extends AbstractBlobStore {
     for (Blob blob : storage.list(getBucket(), options).iterateAll()) {
       batch.add(BlobId.of(getBucket(), blob.getName()));
       if (batch.size() == MAX_OBJECTS_PER_BATCH_DELETE) {
-        failures.addAll(deleteBatch(batch));
+        failures.addAll(deleteBatch(batch, null));
         batch = new ArrayList<>(MAX_OBJECTS_PER_BATCH_DELETE);
       }
     }
     if (!batch.isEmpty()) {
-      failures.addAll(deleteBatch(batch));
+      failures.addAll(deleteBatch(batch, null));
     }
     if (!failures.isEmpty()) {
       throw new BatchOperationException(failures);
@@ -1633,17 +1779,16 @@ public class GcpBlobStore extends AbstractBlobStore {
 
   @Override
   public SubstrateSdkException mapException(Throwable t) {
-    // google-http-client reports non-2xx responses as the checked HttpResponseException, which
-    // arrives wrapped in a generic SubstrateSdkException. Only the generic type is classified by
-    // the response status; specific subtypes are already classified and pass through unchanged.
     HttpResponseException httpResponseException =
         ExceptionUtils.throwableOfType(t, HttpResponseException.class);
-    Throwable source = t;
+    if (httpResponseException != null && hidesResponseStatus(t)) {
+      return ExceptionHandler.build(
+          CommonErrorCodeMapping.getException(httpResponseException.getStatusCode()),
+          httpResponseException,
+          GcpRetryClassifier.classify(httpResponseException));
+    }
     Class<? extends SubstrateSdkException> exceptionClass;
-    if (t.getClass() == SubstrateSdkException.class && httpResponseException != null) {
-      exceptionClass = CommonErrorCodeMapping.getException(httpResponseException.getStatusCode());
-      source = httpResponseException;
-    } else if (t instanceof ApiException) {
+    if (t instanceof ApiException) {
       exceptionClass = CommonErrorCodeMapping.getException((ApiException) t);
     } else if (t instanceof StorageException) {
       exceptionClass = CommonErrorCodeMapping.getException(((StorageException) t).getCode());
@@ -1652,7 +1797,15 @@ public class GcpBlobStore extends AbstractBlobStore {
     } else {
       exceptionClass = UnknownException.class;
     }
-    return ExceptionHandler.build(exceptionClass, source, GcpRetryClassifier.classify(source));
+    return ExceptionHandler.build(exceptionClass, t, GcpRetryClassifier.classify(t));
+  }
+
+  // google-http-client surfaces non-2xx responses as HttpResponseException, wrapped either in a
+  // generic SubstrateSdkException or, by the XML multipart upload API, in a StorageException with
+  // code 0 that drops the status, so the wrapped response is the only reliable signal.
+  private static boolean hidesResponseStatus(Throwable t) {
+    return t.getClass() == SubstrateSdkException.class
+        || (t instanceof StorageException && ((StorageException) t).getCode() == 0);
   }
 
   /** Closes the underlying GCP Storage clients and releases any resources. */
