@@ -24,6 +24,9 @@ class GcsRequestNamesTest {
     },
     {"GET", "/download/storage/v1/b/my-bucket/o/key.txt?alt=media", "storage.objects.get.media"},
     {"POST", "/batch/storage/v1", "storage.batch"},
+    // The SDK sends batch requests with a doubled slash.
+    {"POST", "//batch/storage/v1", "storage.batch"},
+    {"GET", "/storage/v1/b/my-bucket/o/key.txt/", "storage.objects.get"},
     {"GET", "/storage/v1/b?project=p", "storage.buckets.list"},
     {"POST", "/storage/v1/b?project=p", "storage.buckets.insert"},
     {"GET", "/storage/v1/b/my-bucket", "storage.buckets.get"},
@@ -50,6 +53,7 @@ class GcsRequestNamesTest {
       "/download/storage/v1/b/my-bucket/o/k?alt=media", "/download/storage/v1/b/{bucket}/o/{object}"
     },
     {"/batch/storage/v1", "/batch/storage/v1"},
+    {"//batch/storage/v1", "/batch/storage/v1"},
     {"/storage/v1/b?project=p", "/storage/v1/b"},
     {"/storage/v1/b/my-bucket", "/storage/v1/b/{bucket}"},
     {"/storage/v1/b/my-bucket/iam", "/storage/v1/b/{bucket}/iam"},
