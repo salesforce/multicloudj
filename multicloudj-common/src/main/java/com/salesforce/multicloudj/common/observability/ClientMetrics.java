@@ -198,21 +198,61 @@ public final class ClientMetrics {
    * @return whatever {@code call} returns
    */
   public <T> T recordOperation(String operation, Supplier<T> call) {
+    return recordOperation(operation, null, call);
+  }
+
+  /**
+   * Runs a client operation and records its duration and outcome under a per-call service ID.
+   *
+   * @param operation the client operation name, e.g. {@code "upload"}
+   * @param serviceIdOverride the caller's service ID for this call; when {@code null} or invalid,
+   *     the client's service ID is recorded
+   * @param call the operation to run
+   * @param <T> the result type
+   * @return whatever {@code call} returns
+   */
+  public <T> T recordOperation(String operation, String serviceIdOverride, Supplier<T> call) {
     if (!enabled) {
       return call.get();
     }
-    long start = System.nanoTime();
+    OperationTimer timer = startOperation(operation, serviceIdOverride);
     try {
       T result = call.get();
-      recordOperationEnd(operation, start, null);
+      timer.end(null);
       return result;
-    } catch (RuntimeException e) {
-      recordOperationEnd(operation, start, errorCategory(e));
-      throw e;
-    } catch (Error e) {
-      recordOperationEnd(operation, start, UNKNOWN_ERROR_CATEGORY);
+    } catch (RuntimeException | Error e) {
+      timer.end(e);
       throw e;
     }
+  }
+
+  /**
+   * Starts timing a client operation, for operations that complete asynchronously.
+   *
+   * @param operation the client operation name, e.g. {@code "upload"}
+   * @param serviceIdOverride the caller's service ID for this call; when {@code null} or invalid,
+   *     the client's service ID is recorded
+   * @return a timer that records the operation when ended; only its first {@code end} call counts
+   */
+  public OperationTimer startOperation(String operation, String serviceIdOverride) {
+    if (!enabled) {
+      return failure -> {};
+    }
+    long start = System.nanoTime();
+    String callServiceId = effectiveServiceId(serviceIdOverride);
+    AtomicBoolean ended = new AtomicBoolean();
+    return failure -> {
+      if (ended.compareAndSet(false, true)) {
+        String category = null;
+        if (failure != null) {
+          category =
+              failure instanceof RuntimeException
+                  ? errorCategory(failure)
+                  : UNKNOWN_ERROR_CATEGORY;
+        }
+        recordOperationEnd(operation, callServiceId, start, category);
+      }
+    };
   }
 
   /**
@@ -259,9 +299,22 @@ public final class ClientMetrics {
     };
   }
 
-  private void recordOperationEnd(String operation, long startNanos, String errorCategory) {
+  private String effectiveServiceId(String serviceIdOverride) {
+    if (serviceIdOverride == null || serviceIdOverride.isEmpty()) {
+      return serviceId;
+    }
+    if (!SERVICE_ID_PATTERN.matcher(serviceIdOverride).matches()) {
+      log.debug("Ignoring invalid per-call service_id '{}'", serviceIdOverride);
+      return serviceId;
+    }
+    return serviceIdOverride;
+  }
+
+  private void recordOperationEnd(
+      String operation, String callServiceId, long startNanos, String errorCategory) {
     AttributesBuilder attributes =
         clientAttributes.toBuilder()
+            .put(SERVICE_ID, callServiceId)
             .put(OPERATION, operation)
             .put(OUTCOME, errorCategory == null ? "success" : "failure");
     if (errorCategory != null) {
@@ -323,6 +376,17 @@ public final class ClientMetrics {
     if (value != null) {
       attributes.put(key, value);
     }
+  }
+
+  /** Times one client operation; see {@link #startOperation(String, String)}. */
+  @FunctionalInterface
+  public interface OperationTimer {
+    /**
+     * Records the operation. Only the first call has an effect.
+     *
+     * @param failure the exception the operation failed with, or {@code null} on success
+     */
+    void end(Throwable failure);
   }
 
   /** Times one network request; see {@link #startRequest(String)}. */

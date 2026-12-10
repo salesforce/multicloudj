@@ -1,15 +1,18 @@
 package com.salesforce.multicloudj.blob.driver;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.common.provider.SdkProvider;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.common.service.SdkService;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import io.opentelemetry.api.OpenTelemetry;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
+import lombok.AccessLevel;
 import lombok.Getter;
 
 @Getter
@@ -43,6 +46,13 @@ public abstract class BlobStoreBuilder<T extends SdkService> implements SdkProvi
   private Boolean useEnvironmentVariableProxyValues;
   private String quotaProjectId;
   private TracingPolicy tracingPolicy;
+  private Boolean metricsEnabled;
+  private String serviceId;
+  private OpenTelemetry openTelemetry;
+
+  @Getter(AccessLevel.NONE)
+  private ClientMetrics clientMetrics;
+
   private Boolean grpcEnabled;
   private Boolean singleRequestUploadEnabled;
 
@@ -398,6 +408,67 @@ public abstract class BlobStoreBuilder<T extends SdkService> implements SdkProvi
   public BlobStoreBuilder<T> withTracingPolicy(TracingPolicy tracingPolicy) {
     this.tracingPolicy = tracingPolicy;
     return this;
+  }
+
+  /**
+   * Enables or disables metrics for this client: one measurement per client operation and one
+   * per network request the provider SDK sends. When not set, the global default applies (see
+   * {@link com.salesforce.multicloudj.common.observability.MultiCloudJObservability}).
+   *
+   * @param metricsEnabled whether to record metrics, or null for the global default
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withMetricsEnabled(Boolean metricsEnabled) {
+    this.metricsEnabled = metricsEnabled;
+    return this;
+  }
+
+  /**
+   * Sets the ID of the calling service, recorded as {@code service_id} on every metric. A
+   * per-call {@link com.salesforce.multicloudj.common.observability.OperationContext} service ID
+   * takes precedence for the operation metric. When not set, the OpenTelemetry service name is
+   * used, then {@code unknown}.
+   *
+   * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withServiceId(String serviceId) {
+    this.serviceId = ClientMetrics.validateServiceId(serviceId);
+    return this;
+  }
+
+  /**
+   * Sets the OpenTelemetry instance metrics are recorded to. When not set, the globally
+   * registered instance is used.
+   *
+   * @param openTelemetry the OpenTelemetry instance
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withOpenTelemetry(OpenTelemetry openTelemetry) {
+    this.openTelemetry = openTelemetry;
+    return this;
+  }
+
+  /**
+   * Returns the metrics for the client this builder builds, creating them on first use. Provider
+   * implementations call this while constructing their native clients so the request hooks they
+   * install and the store share one instance.
+   *
+   * @return the client's metrics, disabled unless metrics were enabled
+   */
+  public ClientMetrics getOrCreateClientMetrics() {
+    if (clientMetrics == null) {
+      clientMetrics =
+          ClientMetrics.builder()
+              .enabled(metricsEnabled)
+              .sdkService("blob")
+              .providerId(providerId)
+              .region(region)
+              .serviceId(serviceId)
+              .openTelemetry(openTelemetry)
+              .build();
+    }
+    return clientMetrics;
   }
 
   /**

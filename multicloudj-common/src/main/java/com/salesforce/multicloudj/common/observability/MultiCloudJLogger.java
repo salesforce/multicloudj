@@ -52,6 +52,7 @@ public class MultiCloudJLogger {
   private final TracingPolicy policy;
   private final String serviceName;
   private final String providerId;
+  private final ClientMetrics metrics;
 
   /**
    * Creates a logger for a service client.
@@ -61,9 +62,27 @@ public class MultiCloudJLogger {
    * @param providerId the provider identifier (e.g. {@code "aws"}, {@code "gcp"})
    */
   public MultiCloudJLogger(TracingPolicy policy, String serviceName, String providerId) {
+    this(policy, serviceName, providerId, null);
+  }
+
+  /**
+   * Creates a logger for a service client that also records the operation metric.
+   *
+   * <p>Every wrapped operation is recorded in {@code metrics} regardless of the tracing policy,
+   * with the operation name stripped of its {@code serviceName.} prefix and the per-call {@link
+   * OperationContext#getServiceId() service ID} as {@code service_id} when one is supplied.
+   *
+   * @param policy the per-client tracing policy; if {@code null}, the global default is used
+   * @param serviceName the SDK service name (e.g. {@code "blob"})
+   * @param providerId the provider identifier (e.g. {@code "aws"}, {@code "gcp"})
+   * @param metrics the client's metrics; {@code null} records no metrics
+   */
+  public MultiCloudJLogger(
+      TracingPolicy policy, String serviceName, String providerId, ClientMetrics metrics) {
     this.policy = policy != null ? policy : MultiCloudJObservability.getDefaultTracingPolicy();
     this.serviceName = serviceName;
     this.providerId = providerId;
+    this.metrics = metrics != null ? metrics : ClientMetrics.disabled();
   }
 
   /**
@@ -83,7 +102,8 @@ public class MultiCloudJLogger {
       String operationName,
       Map<String, String> attributes,
       OperationContext operationContext,
-      Function<OperationContext, T> operation) {
+      Function<OperationContext, T> tracedOperation) {
+    Function<OperationContext, T> operation = withOperationMetric(operationName, tracedOperation);
     OperationContext effectiveContext = resolveContext(operationContext);
     String bucket = bucketFrom(attributes);
 
@@ -177,7 +197,9 @@ public class MultiCloudJLogger {
       String operationName,
       Map<String, String> attributes,
       OperationContext operationContext,
-      Function<OperationContext, CompletableFuture<T>> operation) {
+      Function<OperationContext, CompletableFuture<T>> tracedOperation) {
+    Function<OperationContext, CompletableFuture<T>> operation =
+        withAsyncOperationMetric(operationName, tracedOperation);
     OperationContext effectiveContext = resolveContext(operationContext);
     String bucket = bucketFrom(attributes);
 
@@ -262,6 +284,48 @@ public class MultiCloudJLogger {
             span.end();
           }
         });
+  }
+
+  private <T> Function<OperationContext, T> withOperationMetric(
+      String operationName, Function<OperationContext, T> operation) {
+    if (!metrics.isEnabled()) {
+      return operation;
+    }
+    String metricOperation = metricOperationName(operationName);
+    return ctx ->
+        metrics.recordOperation(metricOperation, ctx.getServiceId(), () -> operation.apply(ctx));
+  }
+
+  private <T> Function<OperationContext, CompletableFuture<T>> withAsyncOperationMetric(
+      String operationName, Function<OperationContext, CompletableFuture<T>> operation) {
+    if (!metrics.isEnabled()) {
+      return operation;
+    }
+    String metricOperation = metricOperationName(operationName);
+    return ctx -> {
+      ClientMetrics.OperationTimer timer =
+          metrics.startOperation(metricOperation, ctx.getServiceId());
+      CompletableFuture<T> future;
+      try {
+        future = operation.apply(ctx);
+      } catch (RuntimeException | Error e) {
+        timer.end(e);
+        throw e;
+      }
+      if (future == null) {
+        timer.end(null);
+        return null;
+      }
+      return future.whenComplete(
+          (result, throwable) -> timer.end(throwable == null ? null : unwrap(throwable)));
+    };
+  }
+
+  private String metricOperationName(String operationName) {
+    String prefix = serviceName + ".";
+    return serviceName != null && operationName.startsWith(prefix)
+        ? operationName.substring(prefix.length())
+        : operationName;
   }
 
   private Span startSpan(
