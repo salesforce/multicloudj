@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.pubsub.driver;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
@@ -72,6 +73,7 @@ public class AbstractSubscriptionPrefetchDeadlockTest {
       assertTimeoutPreemptively(
           Duration.ofSeconds(5),
           () -> {
+            assertThrows(RetryableProbeException.class, subscription::receive);
             Message message = subscription.receive();
             assertNotNull(message, "receive() must return the message from the 2nd prefetch");
           },
