@@ -29,6 +29,7 @@ import com.salesforce.multicloudj.pubsub.driver.AckID;
 import com.salesforce.multicloudj.pubsub.driver.AckInfo;
 import com.salesforce.multicloudj.pubsub.driver.Message;
 import com.salesforce.multicloudj.pubsub.driver.Message.SystemMetadataKeys;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -120,7 +121,7 @@ public class AwsSubscriptionTest {
     RetryConfig retryConfig = RetryConfig.builder().maxAttempts(5).build();
     try (MockedStatic<SqsClientUtil> sqsClientUtil = mockStatic(SqsClientUtil.class)) {
       sqsClientUtil
-          .when(() -> SqsClientUtil.buildSqsClient(any(), any(), any(), any()))
+          .when(() -> SqsClientUtil.buildSqsClient(any(), any(), any(), any(), any()))
           .thenReturn(mockSqsClient);
 
       new AwsSubscription.Builder()
@@ -130,7 +131,30 @@ public class AwsSubscriptionTest {
           .build();
 
       sqsClientUtil.verify(
-          () -> SqsClientUtil.buildSqsClient(eq("us-east-1"), any(), any(), same(retryConfig)));
+          () ->
+              SqsClientUtil.buildSqsClient(
+                  eq("us-east-1"), any(), any(), any(), same(retryConfig)));
+    }
+  }
+
+  @Test
+  void testBuildPassesProxyEndpointToSqsClient() {
+    URI proxyEndpoint = URI.create("http://proxy.example.com:8080");
+    try (MockedStatic<SqsClientUtil> sqsClientUtil = mockStatic(SqsClientUtil.class)) {
+      sqsClientUtil
+          .when(() -> SqsClientUtil.buildSqsClient(any(), any(), any(), any(), any()))
+          .thenReturn(mockSqsClient);
+
+      new AwsSubscription.Builder()
+          .withSubscriptionName("test-queue")
+          .withRegion("us-east-1")
+          .withProxyEndpoint(proxyEndpoint)
+          .build();
+
+      sqsClientUtil.verify(
+          () ->
+              SqsClientUtil.buildSqsClient(
+                  eq("us-east-1"), any(), same(proxyEndpoint), any(), any()));
     }
   }
 
