@@ -306,7 +306,7 @@ public class MultiCloudJLogger {
       ClientMetrics.OperationTimer timer =
           metrics.startOperation(metricOperation, ctx.getServiceId());
       CompletableFuture<T> future;
-      try {
+      try (Scope ignored = metrics.enterCall(metricOperation, ctx.getServiceId())) {
         future = operation.apply(ctx);
       } catch (RuntimeException | Error e) {
         timer.end(e);

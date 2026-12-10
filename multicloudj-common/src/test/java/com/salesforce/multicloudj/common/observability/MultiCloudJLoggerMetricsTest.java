@@ -98,6 +98,42 @@ class MultiCloudJLoggerMetricsTest {
   }
 
   @Test
+  void requestsIssuedByAnAsyncOperationCarryItsOperation() {
+    ClientMetrics metrics =
+        ClientMetrics.builder()
+            .enabled(true)
+            .sdkService("blob")
+            .serviceId("checkout")
+            .openTelemetry(otel.getOpenTelemetry())
+            .build();
+    MultiCloudJLogger logger =
+        new MultiCloudJLogger(TracingPolicy.DISABLED, "blob", "gcp", metrics);
+
+    logger
+        .traceAsyncOperation(
+            "blob.upload",
+            null,
+            null,
+            ctx -> {
+              metrics.recordRequest(
+                  "storage.objects.insert",
+                  java.time.Duration.ofMillis(5),
+                  200,
+                  RequestOutcome.SUCCESS);
+              return CompletableFuture.completedFuture("ok");
+            })
+        .join();
+
+    HistogramPointData request =
+        otel.getMetrics().stream()
+            .filter(m -> m.getName().equals(ClientMetrics.REQUEST_DURATION))
+            .flatMap(m -> m.getHistogramData().getPoints().stream())
+            .findFirst()
+            .orElseThrow();
+    assertEquals("upload", request.getAttributes().get(ClientMetrics.OPERATION));
+  }
+
+  @Test
   void disabledMetricsRecordNothing() {
     logger(false).traceOperation("blob.upload", null, null, ctx -> "ok");
 

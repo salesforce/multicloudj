@@ -37,6 +37,35 @@ class GcsRequestNamesTest {
     {"GET", "/my-bucket?uploads", "storage.xml.listMultipartUploads"},
   };
 
+  private static final String[][] TEMPLATES = {
+    {"/storage/v1/b/my-bucket/o/dir%2Fkey.txt", "/storage/v1/b/{bucket}/o/{object}"},
+    {"/storage/v1/b/my-bucket/o?prefix=dir", "/storage/v1/b/{bucket}/o"},
+    {
+      "/storage/v1/b/src/o/a.txt/rewriteTo/b/dst/o/b.txt",
+      "/storage/v1/b/{bucket}/o/{object}/rewriteTo/b/{bucket}/o/{object}"
+    },
+    {"/storage/v1/b/my-bucket/o/out.txt/compose", "/storage/v1/b/{bucket}/o/{object}/compose"},
+    {"/upload/storage/v1/b/my-bucket/o?uploadType=multipart", "/upload/storage/v1/b/{bucket}/o"},
+    {
+      "/download/storage/v1/b/my-bucket/o/k?alt=media", "/download/storage/v1/b/{bucket}/o/{object}"
+    },
+    {"/batch/storage/v1", "/batch/storage/v1"},
+    {"/storage/v1/b?project=p", "/storage/v1/b"},
+    {"/storage/v1/b/my-bucket", "/storage/v1/b/{bucket}"},
+    {"/storage/v1/b/my-bucket/iam", "/storage/v1/b/{bucket}/iam"},
+    {"/my-bucket/key.txt?uploadId=u1&partNumber=3", "/{bucket}/{object}"},
+    {"/my-bucket?uploads", "/{bucket}"},
+  };
+
+  @Test
+  void templatesReplaceBucketAndObjectNamesWithPlaceholders() {
+    for (String[] c : TEMPLATES) {
+      GenericUrl url = new GenericUrl("https://storage.googleapis.com" + c[0]);
+
+      assertEquals(c[1], GcsRequestNames.urlTemplate(url), c[0]);
+    }
+  }
+
   @Test
   void namesRequestsWithoutBucketOrObjectNames() {
     for (String[] c : CASES) {

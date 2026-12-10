@@ -194,10 +194,10 @@ final class AliRequestMetricsAcsClient implements IAcsClient {
           status, status != null ? RequestOutcome.fromHttpStatus(status) : RequestOutcome.SUCCESS);
       return response;
     } catch (ClientException e) {
-      timer.end(null, outcome(e));
+      timer.end(null, outcome(e), e.getErrCode());
       throw e;
     } catch (RuntimeException e) {
-      timer.end(null, RequestOutcome.UNKNOWN);
+      timer.end(null, RequestOutcome.UNKNOWN, e.getClass().getName());
       throw e;
     }
   }

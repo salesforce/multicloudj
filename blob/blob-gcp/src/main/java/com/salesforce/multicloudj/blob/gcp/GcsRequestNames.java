@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.blob.gcp;
 
 import com.google.api.client.http.GenericUrl;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import java.util.List;
 
 /**
@@ -23,26 +24,76 @@ final class GcsRequestNames {
 
   private GcsRequestNames() {}
 
+  /**
+   * Describes a Cloud Storage request: its operation name, HTTP method, host, and URL template.
+   *
+   * @param method the HTTP method
+   * @param url the request URL
+   * @return the request description
+   */
+  static ClientMetrics.RequestInfo describe(String method, GenericUrl url) {
+    return ClientMetrics.RequestInfo.of(name(method, url))
+        .withHttpMethod(method)
+        .withUrlTemplate(urlTemplate(url))
+        .withServerAddress(url.getHost());
+  }
+
+  /**
+   * Returns the request path with bucket names and object keys replaced by {@code {bucket}} and
+   * {@code {object}}, e.g. {@code /storage/v1/b/{bucket}/o/{object}}.
+   */
+  static String urlTemplate(GenericUrl url) {
+    List<String> parts = url.getPathParts();
+    int i = parts != null && !parts.isEmpty() && parts.get(0).isEmpty() ? 1 : 0;
+    String first = parts != null && parts.size() > i ? parts.get(i) : "";
+    return switch (first) {
+      case "batch" -> "/batch/storage/v1";
+      case "upload" -> "/upload/storage/v1/b/{bucket}/o";
+      case "download" -> "/download/storage/v1/b/{bucket}/o/{object}";
+      case "storage" -> jsonApiTemplate(parts, i + 2);
+      default -> parts == null || parts.size() <= i + 1 ? "/{bucket}" : "/{bucket}/{object}";
+    };
+  }
+
+  /** Templates a {@code /storage/v1/...} path; {@code start} indexes the segment after "v1". */
+  private static String jsonApiTemplate(List<String> parts, int start) {
+    int remaining = parts.size() - start;
+    StringBuilder template = new StringBuilder("/storage/v1/b");
+    if (remaining >= 2) {
+      template.append("/{bucket}");
+    }
+    if (remaining >= 3) {
+      String collection = parts.get(start + 2);
+      template.append('/').append(collection);
+      if ("o".equals(collection) && remaining >= 4) {
+        template.append("/{object}");
+        if (remaining >= 5) {
+          String action = parts.get(start + 4);
+          template.append('/').append(action);
+          if ("rewriteTo".equals(action) || "copyTo".equals(action)) {
+            template.append("/b/{bucket}/o/{object}");
+          }
+        }
+      }
+    }
+    return template.toString();
+  }
+
   static String name(String method, GenericUrl url) {
     List<String> parts = url.getPathParts();
     // getPathParts() starts with an empty segment for the leading '/'.
     int i = parts != null && !parts.isEmpty() && parts.get(0).isEmpty() ? 1 : 0;
     String first = parts != null && parts.size() > i ? parts.get(i) : "";
 
-    switch (first) {
-      case "batch":
-        return PREFIX + "batch";
-      case "upload":
-        return PREFIX + (url.getFirst("upload_id") != null
-            ? "objects.insert.resumable"
-            : "objects.insert");
-      case "download":
-        return PREFIX + "objects.get.media";
-      case "storage":
-        return PREFIX + jsonApiName(method, parts, i + 2, url);
-      default:
-        return PREFIX + xmlApiName(method, url);
-    }
+    return switch (first) {
+      case "batch" -> PREFIX + "batch";
+      case "upload" -> PREFIX + (url.getFirst("upload_id") != null
+          ? "objects.insert.resumable"
+          : "objects.insert");
+      case "download" -> PREFIX + "objects.get.media";
+      case "storage" -> PREFIX + jsonApiName(method, parts, i + 2, url);
+      default -> PREFIX + xmlApiName(method, url);
+    };
   }
 
   /** Names a {@code /storage/v1/...} request; {@code start} indexes the segment after "v1". */
