@@ -32,6 +32,7 @@ import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.FailedPreconditionException;
 import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsException;
 import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
+import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.observability.MultiCloudJLogger;
 import com.salesforce.multicloudj.common.observability.OperationContext;
@@ -731,13 +732,22 @@ public class BucketClient implements AutoCloseable {
    *
    * <p>{@code expiration-days} is a reserved tag key. Setting it with a positive integer
    * value marks the object as eligible for lifecycle-based expiration, where the value is
-   * the number of days from the object's creation time after which it should expire. The
+   * the number of days from the object's original creation time after which it should expire. The
    * SDK only classifies the object; the actual deletion is performed by a bucket lifecycle
    * rule that must be configured separately.
    *
-   * <p>Once an object has been marked, the expiration can only be moved to a later time.
-   * Lowering the value or removing the tag does not retract an expiration that was already
-   * scheduled; only extending it to a later date takes effect.
+   * <p>Replacing the reserved tag updates the expiration marker. Omitting it or setting a
+   * non-positive or non-numeric value removes the expiration classification. An underlying
+   * expiration marker may be postponed to a far-future timestamp when it cannot be removed.
+   * Other bucket lifecycle rules remain applicable. Updating the marker may rewrite the object,
+   * creating a new version with a new creation time and requiring permission to replace it.
+   * A rewrite removes its source version after completion. If source cleanup fails, the operation
+   * reports the failure even though the replacement may already exist. The expiration anchor
+   * remains the original creation time across such replacements.
+   *
+   * <p>Rewriting object data may incur operation, data retrieval, and early-deletion charges,
+   * including charges for minimum storage duration. The new creation time also restarts lifecycle
+   * conditions based on object age, such as storage class transitions or deletion.
    *
    * @param key Name of the blob to set tags on
    * @param tags The tags to set
@@ -752,6 +762,35 @@ public class BucketClient implements AutoCloseable {
         ctx -> {
           try {
             blobStore.setTags(key, tags);
+          } catch (Throwable t) {
+            propagate(t);
+          }
+        });
+  }
+
+  /**
+   * Removes all tags from a blob. Succeeds if the blob has no tags.
+   *
+   * <p>Removing the reserved {@code expiration-days} tag removes its expiration classification.
+   * An underlying expiration marker may be postponed to a far-future timestamp when it cannot be
+   * removed. Other bucket lifecycle rules remain applicable.
+   *
+   * <p>Re-enabling expiration afterward may require rewriting data. Such replacement may incur
+   * operation, data retrieval, and early-deletion charges and restart lifecycle conditions based
+   * on object age; see {@link #setTags(String, Map)}.
+   *
+   * @param key Name of the blob whose tags are to be removed
+   * @throws ResourceNotFoundException if the blob does not exist
+   * @throws SubstrateSdkException if the operation fails
+   */
+  public void deleteTags(String key) {
+    multiCloudJLogger.traceVoidOperation(
+        BlobSpanNames.DELETE_TAGS,
+        bucketAttrs(),
+        null,
+        ctx -> {
+          try {
+            blobStore.deleteTags(key);
           } catch (Throwable t) {
             propagate(t);
           }
@@ -1270,6 +1309,18 @@ public class BucketClient implements AutoCloseable {
      */
     public BlobBuilder withGrpcEnabled(Boolean grpcEnabled) {
       this.blobStoreBuilder.withGrpcEnabled(grpcEnabled);
+      return this;
+    }
+
+    /**
+     * Method to request that small uploads be sent in a single request. See
+     * {@link BlobStoreBuilder#withSingleRequestUploadEnabled(Boolean)} for the retry trade-off.
+     *
+     * @param singleRequestUploadEnabled whether to send small uploads in a single request
+     * @return An instance of self
+     */
+    public BlobBuilder withSingleRequestUploadEnabled(Boolean singleRequestUploadEnabled) {
+      this.blobStoreBuilder.withSingleRequestUploadEnabled(singleRequestUploadEnabled);
       return this;
     }
 

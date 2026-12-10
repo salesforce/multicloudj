@@ -805,6 +805,27 @@ class GcpTransformerTest {
   }
 
   @Test
+  void testGetBlobTargetOptions_KmsAndCreateIfAbsent() {
+    String kmsKeyId = "projects/my-project/locations/us-east1/keyRings/my-ring/cryptoKeys/my-key";
+    UploadRequest uploadRequest = UploadRequest.builder()
+        .withKey(TEST_KEY).withKmsKeyId(kmsKeyId).withCreateIfAbsent(true).build();
+
+    Storage.BlobTargetOption[] options = transformer.getBlobTargetOptions(uploadRequest);
+
+    assertEquals(2, options.length);
+    assertEquals(Storage.BlobTargetOption.kmsKeyName(kmsKeyId), options[0]);
+    assertEquals(Storage.BlobTargetOption.doesNotExist(), options[1]);
+  }
+
+  @Test
+  void testGetBlobTargetOptions_NoneSet() {
+    UploadRequest uploadRequest =
+        UploadRequest.builder().withKey(TEST_KEY).withKmsKeyId("").build();
+
+    assertEquals(0, transformer.getBlobTargetOptions(uploadRequest).length);
+  }
+
+  @Test
   void testGetBlobWriteOptions_CreateIfAbsentUsesGenerationMatchZero() {
     UploadRequest uploadRequest =
         UploadRequest.builder().withKey(TEST_KEY).withCreateIfAbsent(true).build();
@@ -1090,6 +1111,18 @@ class GcpTransformerTest {
     assertEquals(expectedMetadata, blobMetadata.getMetadata());
 
     assertEquals(updateTime.toInstant(), blobMetadata.getLastModified());
+  }
+
+  @Test
+  void testToBlobMetadata_HidesInternalExpirationAnchor() {
+    Map<String, String> stored =
+        Map.of("owner", "alice", "multicloudj-expiration-anchor", "2026-01-01T00:00Z");
+    when(mockBlob.getMetadata()).thenReturn(stored);
+
+    BlobMetadata result = transformer.toBlobMetadata(mockBlob);
+
+    assertEquals(Map.of("owner", "alice"), result.getMetadata());
+    assertEquals("2026-01-01T00:00Z", stored.get("multicloudj-expiration-anchor"));
   }
 
   @Test

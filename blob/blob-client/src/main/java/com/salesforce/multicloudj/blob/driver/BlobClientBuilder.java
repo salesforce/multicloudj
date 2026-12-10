@@ -332,6 +332,19 @@ public abstract class BlobClientBuilder<C, S extends SdkService> {
   }
 
   /**
+   * Method to request that small uploads be sent in a single request. See
+   * {@link BlobStoreBuilder#withSingleRequestUploadEnabled(Boolean)} for the retry trade-off.
+   *
+   * @param singleRequestUploadEnabled whether to send small uploads in a single request
+   * @return An instance of self
+   */
+  public BlobClientBuilder<C, S> withSingleRequestUploadEnabled(
+      Boolean singleRequestUploadEnabled) {
+    this.storeBuilder.withSingleRequestUploadEnabled(singleRequestUploadEnabled);
+    return this;
+  }
+
+  /**
    * Builds and returns an instance of the target client implementation.
    *
    * @return A fully constructed client implementation.

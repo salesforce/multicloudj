@@ -734,6 +734,15 @@ public class Main {
     client.setTags("blob-key", tags);
   }
 
+  /** Removes all tags from a blob while preserving its user metadata. */
+  public static void deleteTags() throws Exception {
+    try (BucketClient client = getBucketClient(getProvider())) {
+      client.deleteTags("blob-key");
+      getLogger().info("Tags after deletion: {}", client.getTags("blob-key"));
+      getLogger().info("Blob metadata: {}", client.getMetadata("blob-key", null).getMetadata());
+    }
+  }
+
   /**
    * Marks an object for lifecycle-based expiration using the reserved {@code expiration-days} tag.
    *

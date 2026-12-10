@@ -1,0 +1,26 @@
+{
+  "id" : "9fa89b47-d4d6-4d0a-83f0-a40811a670bc",
+  "name" : "GcpBlobStoreIT_testDeleteTags-DELETE-0",
+  "request" : {
+    "url" : "/storage/v1/b/substrate-sdk-gcp-poc1-test-bucket/o/conformance-tests%2Fblob-for-delete-tags",
+    "method" : "DELETE"
+  },
+  "response" : {
+    "status" : 204,
+    "headers" : {
+      "Alt-Svc" : "h3=\":443\"; ma=2592000,h3-29=\":443\"; ma=2592000",
+      "Server" : "UploadServer",
+      "Cache-Control" : "no-cache, no-store, max-age=0, must-revalidate",
+      "X-GUploader-UploadID" : "AFy3sg1KSJBL-4at8sOBa5XUTdCeP9_EmvftoHPOQIa3nFP1s4bTBIUlxEznKFX0ZMJyxpFq",
+      "Vary" : [ "Origin", "X-Origin" ],
+      "Pragma" : "no-cache",
+      "Expires" : "Mon, 01 Jan 1990 00:00:00 GMT",
+      "X-Goog-Gcs-Base-Ts" : "1a237f9fe99",
+      "Date" : "Wed, 02 Dec 2026 18:17:40 GMT",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "9fa89b47-d4d6-4d0a-83f0-a40811a670bc",
+  "persistent" : true,
+  "insertionIndex" : 1555
+}

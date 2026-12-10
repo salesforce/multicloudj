@@ -50,6 +50,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -71,6 +72,7 @@ public class GcpTransformer {
 
   private final String bucket;
   private static final String TAG_PREFIX = "gcp-tag-";
+  static final String EXPIRATION_ANCHOR_METADATA_KEY = "multicloudj-expiration-anchor";
   // RFC 9110 token characters.
   private static final Pattern HEADER_TOKEN = Pattern.compile("[A-Za-z0-9!#$%&'*+.^_`|~-]+");
   // Visible ASCII with optional inner spaces. HTTP strips leading and trailing whitespace from
@@ -270,12 +272,16 @@ public class GcpTransformer {
               .build();
     }
 
+    Map<String, String> metadata =
+        blob.getMetadata() == null ? new HashMap<>() : new HashMap<>(blob.getMetadata());
+    metadata.remove(EXPIRATION_ANCHOR_METADATA_KEY);
+
     return BlobMetadata.builder()
         .key(blob.getName())
         .versionId(blob.getGeneration() != null ? blob.getGeneration().toString() : null)
         .eTag(blob.getEtag())
         .objectSize(blob.getSize())
-        .metadata(blob.getMetadata() == null ? Collections.emptyMap() : blob.getMetadata())
+        .metadata(metadata)
         .lastModified(
             blob.getUpdateTimeOffsetDateTime() != null
                 ? blob.getUpdateTimeOffsetDateTime().toInstant()
@@ -594,6 +600,16 @@ public class GcpTransformer {
       };
     }
     return new Storage.BlobTargetOption[0];
+  }
+
+  /** Target options for single-request uploads; checksum options have no BlobTargetOption form. */
+  public Storage.BlobTargetOption[] getBlobTargetOptions(UploadRequest uploadRequest) {
+    List<Storage.BlobTargetOption> options =
+        new ArrayList<>(Arrays.asList(getKmsTargetOptions(uploadRequest)));
+    if (uploadRequest.isCreateIfAbsent()) {
+      options.add(Storage.BlobTargetOption.doesNotExist());
+    }
+    return options.toArray(new Storage.BlobTargetOption[0]);
   }
 
   public Storage.BlobWriteOption[] getBlobWriteOptions(UploadRequest uploadRequest) {

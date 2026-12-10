@@ -1254,6 +1254,20 @@ public class AsyncBucketClientTest {
   }
 
   @Test
+  void testDeleteTags() throws Exception {
+    doReturn(futureVoid()).when(mockBlobStore).deleteTags(any());
+    client.deleteTags("object-1").get();
+    verify(mockBlobStore, times(1)).deleteTags("object-1");
+  }
+
+  @Test
+  void testDeleteTagsException() {
+    CompletableFuture<Void> failure = CompletableFuture.failedFuture(new RuntimeException());
+    doReturn(failure).when(mockBlobStore).deleteTags("object-1");
+    assertFailed(client.deleteTags("object-1"), UnAuthorizedException.class);
+  }
+
+  @Test
   void testGeneratePresignedUrl() {
     PresignedUrlRequest presignedUrlRequest =
         PresignedUrlRequest.builder()
@@ -1570,6 +1584,29 @@ public class AsyncBucketClientTest {
             .build();
 
     verify(mockBuilder2, times(1)).withGrpcEnabled(true);
+    assertInstanceOf(AsyncBucketClient.class, testClient);
+  }
+
+  @Test
+  void testAsyncBucketClientBuilderWithSingleRequestUploadEnabled() {
+    AsyncBlobStoreProvider.Builder mockBuilder2 = mock(AsyncBlobStoreProvider.Builder.class);
+    when(mockBuilder2.withBucket(any())).thenReturn(mockBuilder2);
+    when(mockBuilder2.withRegion(any())).thenReturn(mockBuilder2);
+    when(mockBuilder2.withSingleRequestUploadEnabled(any())).thenReturn(mockBuilder2);
+    when(mockBuilder2.build()).thenReturn(mockBlobStore);
+
+    providerSupplier
+        .when(() -> ProviderSupplier.findAsyncBuilder("test-single-request"))
+        .thenReturn(mockBuilder2);
+
+    AsyncBucketClient testClient =
+        AsyncBucketClient.builder("test-single-request")
+            .withBucket("test-bucket")
+            .withRegion("us-east-1")
+            .withSingleRequestUploadEnabled(true)
+            .build();
+
+    verify(mockBuilder2, times(1)).withSingleRequestUploadEnabled(true);
     assertInstanceOf(AsyncBucketClient.class, testClient);
   }
 
