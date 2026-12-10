@@ -31,12 +31,36 @@ public final class GcpRequestMetricsHttpTransport extends HttpTransport {
   // delegating transport can only reach the wrapped transport's implementation reflectively.
   private static final Method BUILD_REQUEST = lookUpBuildRequest();
 
+  /** Names the request operation recorded as {@code sdk_request_operation}. */
+  @FunctionalInterface
+  public interface RequestNamer {
+    /**
+     * Returns a low-cardinality name for a request. It must not include identifiers such as
+     * bucket names, object keys, or account emails.
+     *
+     * @param method the HTTP method
+     * @param url the request URL
+     * @return the operation name
+     */
+    String name(String method, GenericUrl url);
+  }
+
+  /** Names each request after its HTTP method and host, e.g. {@code POST sts.googleapis.com}. */
+  public static final RequestNamer METHOD_AND_HOST = (method, url) -> method + " " + url.getHost();
+
   private final HttpTransport delegate;
   private final ClientMetrics metrics;
+  private final RequestNamer namer;
 
   public GcpRequestMetricsHttpTransport(HttpTransport delegate, ClientMetrics metrics) {
+    this(delegate, metrics, METHOD_AND_HOST);
+  }
+
+  public GcpRequestMetricsHttpTransport(
+      HttpTransport delegate, ClientMetrics metrics, RequestNamer namer) {
     this.delegate = delegate;
     this.metrics = metrics;
+    this.namer = namer;
   }
 
   /**
@@ -48,7 +72,21 @@ public final class GcpRequestMetricsHttpTransport extends HttpTransport {
    * @return the instrumented factory
    */
   public static HttpTransportFactory wrap(HttpTransportFactory delegate, ClientMetrics metrics) {
-    return () -> new GcpRequestMetricsHttpTransport(delegate.create(), metrics);
+    return wrap(delegate, metrics, METHOD_AND_HOST);
+  }
+
+  /**
+   * Returns a factory whose transports record request metrics, naming each request with {@code
+   * namer}.
+   *
+   * @param delegate the factory creating the underlying transports
+   * @param metrics the metrics to record requests to
+   * @param namer names the request operation
+   * @return the instrumented factory
+   */
+  public static HttpTransportFactory wrap(
+      HttpTransportFactory delegate, ClientMetrics metrics, RequestNamer namer) {
+    return () -> new GcpRequestMetricsHttpTransport(delegate.create(), metrics, namer);
   }
 
   @Override
@@ -142,7 +180,7 @@ public final class GcpRequestMetricsHttpTransport extends HttpTransport {
       delegateRequest.setContentType(getContentType());
       delegateRequest.setStreamingContent(getStreamingContent());
 
-      ClientMetrics.RequestTimer timer = metrics.startRequest(method + " " + url.getHost());
+      ClientMetrics.RequestTimer timer = metrics.startRequest(namer.name(method, url));
       try {
         LowLevelHttpResponse response = delegateRequest.execute();
         int statusCode = response.getStatusCode();

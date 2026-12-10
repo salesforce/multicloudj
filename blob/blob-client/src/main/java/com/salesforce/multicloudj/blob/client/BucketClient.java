@@ -39,6 +39,7 @@ import com.salesforce.multicloudj.common.observability.OperationContext;
 import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import io.opentelemetry.api.OpenTelemetry;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -68,7 +69,10 @@ public class BucketClient implements AutoCloseable {
     this.blobStore = blobStore;
     this.multiCloudJLogger =
         new MultiCloudJLogger(
-            tracingPolicy, SDK_SERVICE, blobStore != null ? blobStore.getProviderId() : null);
+            tracingPolicy,
+            SDK_SERVICE,
+            blobStore != null ? blobStore.getProviderId() : null,
+            blobStore != null ? blobStore.getClientMetrics() : null);
   }
 
   public static BlobBuilder builder(String providerId) {
@@ -1309,6 +1313,42 @@ public class BucketClient implements AutoCloseable {
      */
     public BlobBuilder withGrpcEnabled(Boolean grpcEnabled) {
       this.blobStoreBuilder.withGrpcEnabled(grpcEnabled);
+      return this;
+    }
+
+    /**
+     * Enables or disables metrics for this client: one measurement per client operation and one
+     * per network request the provider SDK sends. When not set, the global default applies.
+     *
+     * @param metricsEnabled whether to record metrics, or null for the global default
+     * @return An instance of self
+     */
+    public BlobBuilder withMetricsEnabled(Boolean metricsEnabled) {
+      this.blobStoreBuilder.withMetricsEnabled(metricsEnabled);
+      return this;
+    }
+
+    /**
+     * Sets the ID of the calling service, recorded as {@code service_id} on every metric. A
+     * per-call {@code OperationContext} service ID takes precedence for the operation metric.
+     *
+     * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'
+     * @return An instance of self
+     */
+    public BlobBuilder withServiceId(String serviceId) {
+      this.blobStoreBuilder.withServiceId(serviceId);
+      return this;
+    }
+
+    /**
+     * Sets the OpenTelemetry instance metrics are recorded to. When not set, the globally
+     * registered instance is used.
+     *
+     * @param openTelemetry the OpenTelemetry instance
+     * @return An instance of self
+     */
+    public BlobBuilder withOpenTelemetry(OpenTelemetry openTelemetry) {
+      this.blobStoreBuilder.withOpenTelemetry(openTelemetry);
       return this;
     }
 
