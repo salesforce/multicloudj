@@ -341,7 +341,7 @@ public class AliKms extends AbstractKms {
     }
   }
 
-  private static Client createClient(Builder builder) {
+  static Client createClient(Builder builder) {
     if (builder.getRegion() == null && builder.getEndpoint() == null) {
       throw new InvalidArgumentException("region or endpoint is required");
     }
@@ -382,7 +382,7 @@ public class AliKms extends AbstractKms {
    * session credentials supplier is handed to the SDK as a credentials client that asks the
    * supplier on every request.
    */
-  static void applyCredentials(Config config, CredentialsOverrider overrider) {
+  private static void applyCredentials(Config config, CredentialsOverrider overrider) {
     if (overrider == null || overrider.getType() == null) {
       try {
         config.setCredential(new com.aliyun.credentials.Client());

@@ -2,7 +2,6 @@ package com.salesforce.multicloudj.kms.ali;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -39,13 +38,11 @@ import com.aliyun.kms20160120.models.ImportKeyMaterialRequest;
 import com.aliyun.kms20160120.models.SetKeyPolicyRequest;
 import com.aliyun.kms20160120.models.TagResourceRequest;
 import com.aliyun.tea.TeaException;
-import com.aliyun.teaopenapi.models.Config;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
-import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.kms.client.KmsClient;
 import com.salesforce.multicloudj.kms.model.ExpirationModel;
@@ -70,6 +67,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -627,27 +625,27 @@ class AliKmsTest {
   }
 
   @Test
-  void aSessionCredentialsSupplierIsWiredIntoTheClientConfiguration() {
-    AtomicInteger supplierCalls = new AtomicInteger();
-    UnAuthorizedException failure = new UnAuthorizedException("token service unavailable");
-    CredentialsOverrider overrider =
-        new CredentialsOverrider.Builder(CredentialsType.SESSION)
-            .withSessionCredentialsSupplier(
-                () -> {
-                  supplierCalls.incrementAndGet();
-                  throw failure;
-                })
-            .build();
-    Config config = new Config();
+  void theConstructedClientResolvesTheSupplierCredentialsOnEveryRequest() {
+    AtomicInteger resolutions = new AtomicInteger();
+    Supplier<StsCredentials> supplier =
+        () ->
+            new StsCredentials(
+                "key" + resolutions.incrementAndGet(),
+                "secret",
+                "token",
+                Instant.now().plusSeconds(3600));
+    CredentialsOverrider overrider = mock(CredentialsOverrider.class);
+    when(overrider.getType()).thenReturn(CredentialsType.SESSION);
+    when(overrider.getSessionCredentialsSupplier()).thenReturn(supplier);
 
-    AliKms.applyCredentials(config, overrider);
+    Client constructed =
+        AliKms.createClient(
+            new AliKms.Builder().withRegion(REGION).withCredentialsOverrider(overrider));
 
-    assertEquals(0, supplierCalls.get());
-    assertNotNull(config.getCredential());
-    UnAuthorizedException thrown =
-        assertThrows(UnAuthorizedException.class, () -> config.getCredential().getCredential());
-    assertSame(failure, thrown);
-    assertEquals(1, supplierCalls.get());
+    assertEquals(0, resolutions.get());
+    assertEquals("key1", constructed._credential.getCredential().getAccessKeyId());
+    assertEquals("key2", constructed._credential.getCredential().getAccessKeyId());
+    assertEquals(2, resolutions.get());
   }
 
   @Test
