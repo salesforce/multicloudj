@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.blob.gcp;
 
 import com.google.api.client.http.GenericUrl;
 import com.salesforce.multicloudj.common.observability.ClientMetrics;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -43,16 +44,34 @@ final class GcsRequestNames {
    * {@code {object}}, e.g. {@code /storage/v1/b/{bucket}/o/{object}}.
    */
   static String urlTemplate(GenericUrl url) {
-    List<String> parts = url.getPathParts();
-    int i = parts != null && !parts.isEmpty() && parts.get(0).isEmpty() ? 1 : 0;
-    String first = parts != null && parts.size() > i ? parts.get(i) : "";
+    List<String> parts = segments(url);
+    String first = parts.isEmpty() ? "" : parts.get(0);
     return switch (first) {
       case "batch" -> "/batch/storage/v1";
       case "upload" -> "/upload/storage/v1/b/{bucket}/o";
       case "download" -> "/download/storage/v1/b/{bucket}/o/{object}";
-      case "storage" -> jsonApiTemplate(parts, i + 2);
-      default -> parts == null || parts.size() <= i + 1 ? "/{bucket}" : "/{bucket}/{object}";
+      case "storage" -> jsonApiTemplate(parts, 2);
+      default -> parts.size() <= 1 ? "/{bucket}" : "/{bucket}/{object}";
     };
+  }
+
+  /**
+   * Returns the non-empty path segments. The SDK builds some URLs with a doubled slash, e.g. the
+   * batch endpoint {@code https://storage.googleapis.com//batch/storage/v1}, so empty segments are
+   * dropped wherever they appear.
+   */
+  private static List<String> segments(GenericUrl url) {
+    List<String> parts = url.getPathParts();
+    if (parts == null) {
+      return List.of();
+    }
+    List<String> segments = new ArrayList<>(parts.size());
+    for (String part : parts) {
+      if (part != null && !part.isEmpty()) {
+        segments.add(part);
+      }
+    }
+    return segments;
   }
 
   /** Templates a {@code /storage/v1/...} path; {@code start} indexes the segment after "v1". */
@@ -80,10 +99,8 @@ final class GcsRequestNames {
   }
 
   static String name(String method, GenericUrl url) {
-    List<String> parts = url.getPathParts();
-    // getPathParts() starts with an empty segment for the leading '/'.
-    int i = parts != null && !parts.isEmpty() && parts.get(0).isEmpty() ? 1 : 0;
-    String first = parts != null && parts.size() > i ? parts.get(i) : "";
+    List<String> parts = segments(url);
+    String first = parts.isEmpty() ? "" : parts.get(0);
 
     return switch (first) {
       case "batch" -> PREFIX + "batch";
@@ -91,7 +108,7 @@ final class GcsRequestNames {
           ? "objects.insert.resumable"
           : "objects.insert");
       case "download" -> PREFIX + "objects.get.media";
-      case "storage" -> PREFIX + jsonApiName(method, parts, i + 2, url);
+      case "storage" -> PREFIX + jsonApiName(method, parts, 2, url);
       default -> PREFIX + xmlApiName(method, url);
     };
   }
