@@ -245,4 +245,32 @@ class AliStsUtilitiesTest {
     }
     return builder.build();
   }
+
+  @Test
+  void theConstructedUtilitiesResolveTheSupplierCredentialsOnEverySigning() {
+    AtomicInteger resolutions = new AtomicInteger();
+    Supplier<StsCredentials> supplier =
+        () ->
+            new StsCredentials(
+                "key" + resolutions.incrementAndGet(),
+                "secret",
+                "token",
+                Instant.now().plusSeconds(3600));
+    CredentialsOverrider overrider = Mockito.mock(CredentialsOverrider.class);
+    Mockito.when(overrider.getType()).thenReturn(CredentialsType.SESSION);
+    Mockito.when(overrider.getSessionCredentialsSupplier()).thenReturn(supplier);
+
+    StsUtilities utilities =
+        StsUtilities.builder("ali")
+            .withRegion("cn-shanghai")
+            .withCredentialsOverrider(overrider)
+            .build();
+
+    Assertions.assertEquals(0, resolutions.get());
+    Assertions.assertEquals(
+        "key1", utilities.newCloudNativeAuthSignedRequest(null).getCredentials().getAccessKeyId());
+    Assertions.assertEquals(
+        "key2", utilities.newCloudNativeAuthSignedRequest(null).getCredentials().getAccessKeyId());
+    Assertions.assertEquals(2, resolutions.get());
+  }
 }

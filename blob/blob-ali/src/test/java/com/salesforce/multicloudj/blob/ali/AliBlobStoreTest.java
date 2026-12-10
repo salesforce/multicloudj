@@ -143,6 +143,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Assertions;
@@ -2667,5 +2669,39 @@ public class AliBlobStoreTest {
     AliBlobStore.Builder builder = newRealClientBuilder();
     builder.withSocketTimeout(Duration.ofSeconds(30));
     assertNotNull(builder.build());
+  }
+
+  @Test
+  void theConstructedClientResolvesTheSupplierCredentialsOnEveryRequest() {
+    AtomicInteger resolutions = new AtomicInteger();
+    Supplier<StsCredentials> supplier =
+        () ->
+            new StsCredentials(
+                "key" + resolutions.incrementAndGet(),
+                "secret",
+                "token",
+                Instant.now().plusSeconds(3600));
+    CredentialsOverrider overrider = mock(CredentialsOverrider.class);
+    when(overrider.getType()).thenReturn(CredentialsType.SESSION);
+    when(overrider.getSessionCredentialsSupplier()).thenReturn(supplier);
+    AliBlobStore.Builder builder = newRealClientBuilder();
+    builder.withCredentialsOverrider(overrider);
+    PresignedUrlRequest request =
+        PresignedUrlRequest.builder()
+            .type(PresignedOperation.DOWNLOAD)
+            .key("key")
+            .duration(Duration.ofMinutes(5))
+            .build();
+
+    try (AliBlobStore store = builder.build()) {
+      assertEquals(0, resolutions.get());
+      // Presigning signs locally with the credentials the client resolves for the request.
+      String first = store.doPresign(request).getUrl().toString();
+      String second = store.doPresign(request).getUrl().toString();
+
+      assertTrue(first.contains("x-oss-credential=key1%2F"), first);
+      assertTrue(second.contains("x-oss-credential=key2%2F"), second);
+      assertEquals(2, resolutions.get());
+    }
   }
 }
