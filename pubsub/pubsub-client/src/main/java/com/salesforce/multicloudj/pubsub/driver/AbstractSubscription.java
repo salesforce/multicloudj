@@ -267,7 +267,9 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
    *
    * @return the next available message from the subscription
    * @throws SubstrateSdkException if the subscription has been shut down, is in a permanent error
-   *     state, a transient fetch failure occurred, or if interrupted while waiting for messages
+   *     state, or if interrupted while waiting for messages
+   * @throws RuntimeException the provider's own exception, unwrapped, when a transient fetch
+   *     failure occurred, so {@link #isRetryable(Throwable)} can classify it
    */
   public Message receive() {
     lock.lock();

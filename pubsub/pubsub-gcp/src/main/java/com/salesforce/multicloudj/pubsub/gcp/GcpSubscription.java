@@ -273,7 +273,10 @@ public class GcpSubscription extends AbstractSubscription<GcpSubscription> {
     if (t instanceof ApiException) {
       exceptionClass = CommonErrorCodeMapping.getException((ApiException) t);
     }
-    return ExceptionHandler.build(exceptionClass, t, GcpRetryClassifier.classify(t));
+    // Keeps the mapped exception's isRetryable() in line with this subscription's isRetryable(),
+    // which also treats DEADLINE_EXCEEDED and RESOURCE_EXHAUSTED on pull as transient.
+    Boolean retryable = isRetryable(t) ? Boolean.TRUE : GcpRetryClassifier.classify(t);
+    return ExceptionHandler.build(exceptionClass, t, retryable);
   }
 
   @Override

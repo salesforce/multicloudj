@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -157,6 +158,7 @@ public class AwsSubscriptionTest {
   }
 
   @Test
+  @Timeout(10)
   void testTransientReceiveErrorIsThrownAndNextReceiveRecovers() throws Exception {
     subscription = builder.build();
     AwsServiceException unavailable = sqsServiceException("ServiceUnavailable", 503);

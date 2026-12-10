@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -60,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -940,11 +942,7 @@ public class GcpSubscriptionTest {
     when(deadlineStatusCode.getCode()).thenReturn(StatusCode.Code.DEADLINE_EXCEEDED);
     assertTrue(subscription.isRetryable(deadlineException));
 
-    ApiException unavailableException = mock(ApiException.class);
-    StatusCode unavailableStatusCode = mock(StatusCode.class);
-    when(unavailableException.getStatusCode()).thenReturn(unavailableStatusCode);
-    when(unavailableStatusCode.getCode()).thenReturn(StatusCode.Code.UNAVAILABLE);
-    assertFalse(subscription.isRetryable(unavailableException));
+    assertFalse(subscription.isRetryable(apiException(StatusCode.Code.UNAVAILABLE, false)));
   }
 
   @Test
@@ -965,11 +963,14 @@ public class GcpSubscriptionTest {
 
     assertTrue(subscription.isRetryable(resourceExhausted));
     assertTrue(subscription.isRetryable(subscription.mapException(resourceExhausted)));
+    assertTrue(subscription.mapException(resourceExhausted).isRetryable());
     assertTrue(subscription.isRetryable(deadlineExceeded));
     assertTrue(subscription.isRetryable(subscription.mapException(deadlineExceeded)));
+    assertTrue(subscription.mapException(deadlineExceeded).isRetryable());
   }
 
   @Test
+  @Timeout(10)
   void testTransientPullErrorIsThrownAndNextReceiveRecovers() throws Exception {
     UnaryCallable<PullRequest, PullResponse> mockCallable = mock(UnaryCallable.class);
     when(mockSubscriptionAdminClient.pullCallable()).thenReturn(mockCallable);
@@ -1002,7 +1003,7 @@ public class GcpSubscriptionTest {
     StatusCode statusCode = mock(StatusCode.class);
     when(exception.getStatusCode()).thenReturn(statusCode);
     when(statusCode.getCode()).thenReturn(code);
-    when(exception.isRetryable()).thenReturn(retryable);
+    lenient().when(exception.isRetryable()).thenReturn(retryable);
     return exception;
   }
 

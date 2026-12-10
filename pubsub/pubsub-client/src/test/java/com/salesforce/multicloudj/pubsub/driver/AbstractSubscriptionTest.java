@@ -26,6 +26,7 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.Test;
@@ -486,6 +487,69 @@ public class AbstractSubscriptionTest {
     assertEquals(2, fetches.get());
 
     sub.close();
+  }
+
+  @Test
+  @Timeout(10)
+  void testTransientPrefetchErrorIsThrownAfterQueuedMessages() throws Exception {
+    RuntimeException transientError = new IllegalStateException("throttled");
+    AtomicInteger fetches = new AtomicInteger();
+    AtomicBoolean failed = new AtomicBoolean();
+    CountDownLatch releaseLaterFetches = new CountDownLatch(1);
+    TestSubscription sub =
+        new TestSubscription(new MockMessageSource()) {
+          @Override
+          protected List<Message> doReceiveBatch(int batchSize) {
+            if (fetches.incrementAndGet() == 1) {
+              return List.of(
+                  Message.builder().withBody("m1".getBytes()).build(),
+                  Message.builder().withBody("m2".getBytes()).build(),
+                  Message.builder().withBody("m3".getBytes()).build());
+            }
+            if (failed.get()) {
+              // Keeps any fetch started after the failure in flight, so the test can observe it.
+              try {
+                releaseLaterFetches.await();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              return List.of();
+            }
+            throw transientError;
+          }
+
+          @Override
+          public boolean isRetryable(Throwable error) {
+            return error == transientError;
+          }
+        };
+    try {
+      assertEquals("m1", new String(sub.receive().getBody()));
+
+      // A large running batch size makes the next receive() prefetch while messages are queued.
+      Field batchSizeField = AbstractSubscription.class.getDeclaredField("runningBatchSize");
+      batchSizeField.setAccessible(true);
+      batchSizeField.set(sub, 100.0);
+      Field pendingField = AbstractSubscription.class.getDeclaredField("pendingTransientError");
+      pendingField.setAccessible(true);
+      Field inFlightField = AbstractSubscription.class.getDeclaredField("prefetchInFlight");
+      inFlightField.setAccessible(true);
+
+      assertEquals("m2", new String(sub.receive().getBody()));
+      while (pendingField.get(sub) == null) {
+        Thread.sleep(10);
+      }
+      failed.set(true);
+
+      assertEquals("m3", new String(sub.receive().getBody()));
+      assertFalse(
+          ((AtomicBoolean) inFlightField.get(sub)).get(),
+          "no fetch may start while the error is pending");
+      assertSame(transientError, assertThrows(RuntimeException.class, sub::receive));
+    } finally {
+      releaseLaterFetches.countDown();
+      sub.close();
+    }
   }
 
   @Test
