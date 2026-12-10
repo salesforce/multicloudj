@@ -40,10 +40,9 @@ public final class SqsClientUtil {
     SqsClientBuilder clientBuilder = SqsClient.builder();
 
     if (proxyEndpoint != null) {
-      clientBuilder.httpClient(
+      clientBuilder.httpClientBuilder(
           ApacheHttpClient.builder()
-              .proxyConfiguration(ProxyConfiguration.builder().endpoint(proxyEndpoint).build())
-              .build());
+              .proxyConfiguration(ProxyConfiguration.builder().endpoint(proxyEndpoint).build()));
     }
 
     // Set region if provided

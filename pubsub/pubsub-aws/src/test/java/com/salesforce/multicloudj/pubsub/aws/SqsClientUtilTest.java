@@ -67,12 +67,10 @@ public class SqsClientUtilTest {
   }
 
   @Test
-  void testBuildSqsClient_WithProxyEndpoint_SetsProxiedHttpClient() {
+  void testBuildSqsClient_WithProxyEndpoint_SetsSdkManagedProxiedHttpClient() {
     ApacheHttpClient.Builder httpClientBuilder = mock(ApacheHttpClient.Builder.class);
-    SdkHttpClient httpClient = mock(SdkHttpClient.class);
     when(httpClientBuilder.proxyConfiguration(any(ProxyConfiguration.class)))
         .thenReturn(httpClientBuilder);
-    when(httpClientBuilder.build()).thenReturn(httpClient);
 
     try (MockedStatic<ApacheHttpClient> apacheStatic = mockStatic(ApacheHttpClient.class)) {
       apacheStatic.when(ApacheHttpClient::builder).thenReturn(httpClientBuilder);
@@ -84,7 +82,8 @@ public class SqsClientUtilTest {
       verify(httpClientBuilder).proxyConfiguration(captor.capture());
       assertEquals("proxy.example.com", captor.getValue().host());
       assertEquals(8080, captor.getValue().port());
-      verify(mockBuilder).httpClient(same(httpClient));
+      verify(mockBuilder).httpClientBuilder(same(httpClientBuilder));
+      verify(httpClientBuilder, never()).build();
     }
   }
 
@@ -92,6 +91,7 @@ public class SqsClientUtilTest {
   void testBuildSqsClient_WithoutProxyEndpoint_KeepsDefaultHttpClient() {
     SqsClientUtil.buildSqsClient("us-east-1", null, null, null, null);
 
+    verify(mockBuilder, never()).httpClientBuilder(any(SdkHttpClient.Builder.class));
     verify(mockBuilder, never()).httpClient(any(SdkHttpClient.class));
   }
 }
