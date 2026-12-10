@@ -223,6 +223,101 @@ class ClientMetricsTest {
     assertEquals(RequestOutcome.SERVER_ERROR, RequestOutcome.fromHttpStatus(503));
   }
 
+  @Test
+  void requestInsideAnOperationCarriesTheOperationAndPerCallServiceId() {
+    ClientMetrics metrics = enabledBuilder().build();
+
+    metrics.recordOperation(
+        "download",
+        "billing",
+        () -> {
+          metrics.recordRequest(
+              "storage.objects.get", Duration.ofMillis(5), 200, RequestOutcome.SUCCESS);
+          return null;
+        });
+
+    Attributes request = onlyPoint(ClientMetrics.REQUEST_DURATION).getAttributes();
+    assertEquals("download", request.get(ClientMetrics.OPERATION));
+    assertEquals("billing", request.get(ClientMetrics.SERVICE_ID));
+  }
+
+  @Test
+  void requestOutsideAnOperationHasNoOperationAndTheClientServiceId() {
+    enabledBuilder()
+        .build()
+        .recordRequest("storage.objects.get", Duration.ofMillis(5), 200, RequestOutcome.SUCCESS);
+
+    Attributes request = onlyPoint(ClientMetrics.REQUEST_DURATION).getAttributes();
+    assertNull(request.get(ClientMetrics.OPERATION));
+    assertEquals("checkout", request.get(ClientMetrics.SERVICE_ID));
+  }
+
+  @Test
+  void requestOfAnotherClientDuringAnOperationIsNotAttributedToIt() {
+    ClientMetrics blob = enabledBuilder().build();
+    ClientMetrics sts = enabledBuilder().sdkService("sts").serviceId("token-service").build();
+
+    blob.recordOperation(
+        "upload",
+        null,
+        () -> {
+          sts.recordRequest("STS.AssumeRole", Duration.ofMillis(5), 200, RequestOutcome.SUCCESS);
+          return null;
+        });
+
+    Attributes request = onlyPoint(ClientMetrics.REQUEST_DURATION).getAttributes();
+    assertNull(request.get(ClientMetrics.OPERATION));
+    assertEquals("token-service", request.get(ClientMetrics.SERVICE_ID));
+  }
+
+  @Test
+  void errorTypeFollowsTheOpenTelemetryConvention() {
+    ClientMetrics metrics = enabledBuilder().build();
+    ClientMetrics.RequestInfo info = ClientMetrics.RequestInfo.of("op");
+
+    metrics.recordRequest(info, Duration.ofMillis(1), 200, RequestOutcome.SUCCESS, null);
+    metrics.recordRequest(info, Duration.ofMillis(1), 503, RequestOutcome.SERVER_ERROR, null);
+    metrics.recordRequest(info, Duration.ofMillis(1), null, RequestOutcome.TIMEOUT, null);
+    metrics.recordRequest(
+        info, Duration.ofMillis(1), 400, RequestOutcome.THROTTLED, "Throttling.User");
+
+    List<String> errorTypes =
+        points(ClientMetrics.REQUEST_DURATION).stream()
+            .map(p -> p.getAttributes().get(ClientMetrics.ERROR_TYPE))
+            .collect(Collectors.toList());
+    assertTrue(errorTypes.contains(null));
+    assertTrue(errorTypes.contains("503"));
+    assertTrue(errorTypes.contains("timeout"));
+    assertTrue(errorTypes.contains("Throttling.User"));
+  }
+
+  @Test
+  void requestInfoDetailsAreRecorded() {
+    enabledBuilder()
+        .build()
+        .recordRequest(
+            ClientMetrics.RequestInfo.of("storage.objects.get")
+                .withHttpMethod("GET")
+                .withUrlTemplate("/storage/v1/b/{bucket}/o/{object}")
+                .withServerAddress("storage.googleapis.com"),
+            Duration.ofMillis(5),
+            200,
+            RequestOutcome.SUCCESS,
+            null);
+
+    Attributes request = onlyPoint(ClientMetrics.REQUEST_DURATION).getAttributes();
+    assertEquals("GET", request.get(ClientMetrics.HTTP_METHOD));
+    assertEquals("/storage/v1/b/{bucket}/o/{object}", request.get(ClientMetrics.URL_TEMPLATE));
+    assertEquals("storage.googleapis.com", request.get(ClientMetrics.SERVER_ADDRESS));
+  }
+
+  private static List<HistogramPointData> points(String metricName) {
+    return otel.getMetrics().stream()
+        .filter(m -> m.getName().equals(metricName))
+        .flatMap(m -> m.getHistogramData().getPoints().stream())
+        .collect(Collectors.toList());
+  }
+
   private static HistogramPointData onlyPoint(String metricName) {
     List<HistogramPointData> points =
         otel.getMetrics().stream()

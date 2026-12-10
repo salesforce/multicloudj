@@ -64,6 +64,9 @@ class GcpRequestMetricsHttpTransportTest {
     assertEquals("POST sts.googleapis.com", attributes.get(OPERATION));
     assertEquals("success", attributes.get(OUTCOME));
     assertEquals(200L, attributes.get(STATUS));
+    assertEquals("POST", attributes.get(AttributeKey.stringKey("http.request.method")));
+    assertEquals("sts.googleapis.com", attributes.get(AttributeKey.stringKey("server.address")));
+    assertNull(attributes.get(AttributeKey.stringKey("error.type")));
   }
 
   @Test
@@ -108,7 +111,10 @@ class GcpRequestMetricsHttpTransportTest {
 
     assertThrows(IOException.class, () -> get(scripted));
 
-    assertEquals("transport_error", onlyPoint().getAttributes().get(OUTCOME));
+    Attributes attributes = onlyPoint().getAttributes();
+    assertEquals("transport_error", attributes.get(OUTCOME));
+    assertEquals(
+        IOException.class.getName(), attributes.get(AttributeKey.stringKey("error.type")));
   }
 
   @Test

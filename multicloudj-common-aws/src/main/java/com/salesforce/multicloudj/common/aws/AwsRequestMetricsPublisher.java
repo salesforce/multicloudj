@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.common.aws;
 
 import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.observability.RequestOutcome;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import software.amazon.awssdk.core.metrics.CoreMetric;
@@ -40,6 +41,12 @@ public final class AwsRequestMetricsPublisher implements MetricPublisher {
   public void publish(MetricCollection apiCall) {
     String operation =
         first(apiCall, CoreMetric.SERVICE_ID) + "." + first(apiCall, CoreMetric.OPERATION_NAME);
+    ClientMetrics.RequestInfo request = ClientMetrics.RequestInfo.of(operation);
+    URI endpoint = first(apiCall, CoreMetric.SERVICE_ENDPOINT);
+    if (endpoint != null) {
+      request = request.withServerAddress(endpoint.getHost());
+    }
+    ClientMetrics.RequestInfo described = request;
     apiCall
         .childrenWithName(ATTEMPT_COLLECTION)
         .forEach(
@@ -47,10 +54,11 @@ public final class AwsRequestMetricsPublisher implements MetricPublisher {
               Integer statusCode = first(attempt, HttpMetric.HTTP_STATUS_CODE);
               Duration duration = first(attempt, CoreMetric.SERVICE_CALL_DURATION);
               metrics.recordRequest(
-                  operation,
+                  described,
                   duration != null ? duration : Duration.ZERO,
                   statusCode,
-                  outcome(first(attempt, CoreMetric.ERROR_TYPE), statusCode));
+                  outcome(first(attempt, CoreMetric.ERROR_TYPE), statusCode),
+                  null);
             });
   }
 

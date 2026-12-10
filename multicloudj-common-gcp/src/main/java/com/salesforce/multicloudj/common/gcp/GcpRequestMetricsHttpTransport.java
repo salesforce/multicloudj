@@ -31,22 +31,26 @@ public final class GcpRequestMetricsHttpTransport extends HttpTransport {
   // delegating transport can only reach the wrapped transport's implementation reflectively.
   private static final Method BUILD_REQUEST = lookUpBuildRequest();
 
-  /** Names the request operation recorded as {@code sdk_request_operation}. */
+  /** Describes a request for the request duration metric. */
   @FunctionalInterface
   public interface RequestNamer {
     /**
-     * Returns a low-cardinality name for a request. It must not include identifiers such as
-     * bucket names, object keys, or account emails.
+     * Describes a request. The operation name and any URL template must not include identifiers
+     * such as bucket names, object keys, or account emails.
      *
      * @param method the HTTP method
      * @param url the request URL
-     * @return the operation name
+     * @return the request's operation name and HTTP details
      */
-    String name(String method, GenericUrl url);
+    ClientMetrics.RequestInfo describe(String method, GenericUrl url);
   }
 
   /** Names each request after its HTTP method and host, e.g. {@code POST sts.googleapis.com}. */
-  public static final RequestNamer METHOD_AND_HOST = (method, url) -> method + " " + url.getHost();
+  public static final RequestNamer METHOD_AND_HOST =
+      (method, url) ->
+          ClientMetrics.RequestInfo.of(method + " " + url.getHost())
+              .withHttpMethod(method)
+              .withServerAddress(url.getHost());
 
   private final HttpTransport delegate;
   private final ClientMetrics metrics;
@@ -180,20 +184,20 @@ public final class GcpRequestMetricsHttpTransport extends HttpTransport {
       delegateRequest.setContentType(getContentType());
       delegateRequest.setStreamingContent(getStreamingContent());
 
-      ClientMetrics.RequestTimer timer = metrics.startRequest(namer.name(method, url));
+      ClientMetrics.RequestTimer timer = metrics.startRequest(namer.describe(method, url));
       try {
         LowLevelHttpResponse response = delegateRequest.execute();
         int statusCode = response.getStatusCode();
         timer.end(statusCode, RequestOutcome.fromHttpStatus(statusCode));
         return response;
       } catch (SocketTimeoutException e) {
-        timer.end(null, RequestOutcome.TIMEOUT);
+        timer.end(null, RequestOutcome.TIMEOUT, e.getClass().getName());
         throw e;
       } catch (IOException e) {
-        timer.end(null, RequestOutcome.TRANSPORT_ERROR);
+        timer.end(null, RequestOutcome.TRANSPORT_ERROR, e.getClass().getName());
         throw e;
       } catch (RuntimeException e) {
-        timer.end(null, RequestOutcome.UNKNOWN);
+        timer.end(null, RequestOutcome.UNKNOWN, e.getClass().getName());
         throw e;
       }
     }

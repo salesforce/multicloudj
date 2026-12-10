@@ -2025,7 +2025,7 @@ public class GcpBlobStore extends AbstractBlobStore {
       return base.toBuilder()
           .setHttpTransportFactory(
               GcpRequestMetricsHttpTransport.wrap(
-                  base.getHttpTransportFactory(), metrics, GcsRequestNames::name))
+                  base.getHttpTransportFactory(), metrics, GcsRequestNames::describe))
           .build();
     }
 

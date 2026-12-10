@@ -81,6 +81,8 @@ class AwsStsMetricsTest {
     Attributes request = onlyPoint(REQUEST_DURATION).getAttributes();
     assertEquals(
         "STS.GetCallerIdentity", request.get(AttributeKey.stringKey("sdk_request_operation")));
+    assertEquals("getCallerIdentity", request.get(AttributeKey.stringKey("operation")));
+    assertEquals("localhost", request.get(AttributeKey.stringKey("server.address")));
     assertEquals("success", request.get(OUTCOME));
     assertEquals(200L, request.get(AttributeKey.longKey("http.response.status_code")));
     assertEquals("checkout", request.get(AttributeKey.stringKey("service_id")));

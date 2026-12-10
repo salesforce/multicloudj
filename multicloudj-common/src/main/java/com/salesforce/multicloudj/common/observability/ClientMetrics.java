@@ -18,6 +18,9 @@ import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.metrics.DoubleHistogram;
 import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.ContextKey;
+import io.opentelemetry.context.Scope;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,6 +80,15 @@ public final class ClientMetrics {
       AttributeKey.stringKey("sdk_request_operation");
   static final AttributeKey<Long> HTTP_STATUS_CODE =
       AttributeKey.longKey("http.response.status_code");
+  static final AttributeKey<String> ERROR_TYPE = AttributeKey.stringKey("error.type");
+  static final AttributeKey<String> HTTP_METHOD = AttributeKey.stringKey("http.request.method");
+  static final AttributeKey<String> URL_TEMPLATE = AttributeKey.stringKey("url.template");
+  static final AttributeKey<String> SERVER_ADDRESS = AttributeKey.stringKey("server.address");
+
+  // The client call a request belongs to. Set for the duration of each operation on the calling
+  // thread, so request measurements recorded there carry the operation and per-call service ID.
+  private static final ContextKey<CurrentCall> CURRENT_CALL =
+      ContextKey.named("multicloudj-client-call");
 
   static final String OTEL_SERVICE_NAME_PROPERTY = "otel.service.name";
   static final String OTEL_SERVICE_NAME_ENV = "OTEL_SERVICE_NAME";
@@ -216,7 +228,7 @@ public final class ClientMetrics {
       return call.get();
     }
     OperationTimer timer = startOperation(operation, serviceIdOverride);
-    try {
+    try (Scope ignored = enterCall(operation, serviceIdOverride)) {
       T result = call.get();
       timer.end(null);
       return result;
@@ -224,6 +236,23 @@ public final class ClientMetrics {
       timer.end(e);
       throw e;
     }
+  }
+
+  /**
+   * Makes an operation current on this thread, so request measurements recorded until the scope
+   * closes carry its operation name and service ID. {@link #recordOperation} does this itself;
+   * asynchronous operations call it around the synchronous part that issues their requests.
+   *
+   * @param operation the client operation name, e.g. {@code "upload"}
+   * @param serviceIdOverride the caller's service ID for this call, or {@code null}
+   * @return the scope to close when the synchronous part of the operation ends
+   */
+  public Scope enterCall(String operation, String serviceIdOverride) {
+    if (!enabled) {
+      return Scope.noop();
+    }
+    CurrentCall call = new CurrentCall(this, operation, effectiveServiceId(serviceIdOverride));
+    return Context.current().with(CURRENT_CALL, call).makeCurrent();
   }
 
   /**
@@ -266,16 +295,51 @@ public final class ClientMetrics {
    */
   public void recordRequest(
       String requestOperation, Duration duration, Integer httpStatusCode, RequestOutcome outcome) {
+    recordRequest(RequestInfo.of(requestOperation), duration, httpStatusCode, outcome, null);
+  }
+
+  /**
+   * Records one network request.
+   *
+   * <p>When the request is recorded on the thread running one of this client's operations, it
+   * also carries that operation's name as {@code operation} and its service ID.
+   *
+   * @param request what was requested
+   * @param duration how long the request took
+   * @param httpStatusCode the HTTP status code, or {@code null} when no response was received or
+   *     the SDK does not report it
+   * @param outcome the request's classification
+   * @param errorType a low-cardinality error type such as an SDK error code or exception class
+   *     name, or {@code null} to use the HTTP status code, or the outcome when there is none
+   */
+  public void recordRequest(
+      RequestInfo request,
+      Duration duration,
+      Integer httpStatusCode,
+      RequestOutcome outcome,
+      String errorType) {
     if (!enabled) {
       return;
     }
     AttributesBuilder attributes =
         clientAttributes.toBuilder()
-            .put(REQUEST_OPERATION, requestOperation)
+            .put(REQUEST_OPERATION, request.operation)
             .put(OUTCOME, outcome.label());
+    CurrentCall call = Context.current().get(CURRENT_CALL);
+    if (call != null && call.owner == this) {
+      attributes.put(OPERATION, call.operation);
+      attributes.put(SERVICE_ID, call.serviceId);
+    }
     if (httpStatusCode != null) {
       attributes.put(HTTP_STATUS_CODE, (long) httpStatusCode);
     }
+    String resolvedErrorType = resolveErrorType(errorType, httpStatusCode, outcome);
+    if (resolvedErrorType != null) {
+      attributes.put(ERROR_TYPE, resolvedErrorType);
+    }
+    putIfPresent(attributes, HTTP_METHOD, request.httpMethod);
+    putIfPresent(attributes, URL_TEMPLATE, request.urlTemplate);
+    putIfPresent(attributes, SERVER_ADDRESS, request.serverAddress);
     requestDuration.record(duration.toNanos() / 1_000_000_000.0, attributes.build());
   }
 
@@ -286,17 +350,43 @@ public final class ClientMetrics {
    * @return a timer that records the request when ended; only its first {@code end} call counts
    */
   public RequestTimer startRequest(String requestOperation) {
+    return startRequest(RequestInfo.of(requestOperation));
+  }
+
+  /**
+   * Starts timing one network request, for adapters that measure the request themselves.
+   *
+   * @param request what is being requested
+   * @return a timer that records the request when ended; only its first {@code end} call counts
+   */
+  public RequestTimer startRequest(RequestInfo request) {
     if (!enabled) {
-      return (statusCode, outcome) -> {};
+      return (statusCode, outcome, errorType) -> {};
     }
     long start = System.nanoTime();
     AtomicBoolean ended = new AtomicBoolean();
-    return (statusCode, outcome) -> {
+    return (statusCode, outcome, errorType) -> {
       if (ended.compareAndSet(false, true)) {
         recordRequest(
-            requestOperation, Duration.ofNanos(System.nanoTime() - start), statusCode, outcome);
+            request, Duration.ofNanos(System.nanoTime() - start), statusCode, outcome, errorType);
       }
     };
+  }
+
+  // error.type follows the OpenTelemetry convention: the status code for HTTP errors, otherwise a
+  // low-cardinality description of the failure; absent on success.
+  private static String resolveErrorType(
+      String errorType, Integer httpStatusCode, RequestOutcome outcome) {
+    if (outcome == RequestOutcome.SUCCESS) {
+      return null;
+    }
+    if (errorType != null) {
+      return errorType;
+    }
+    if (httpStatusCode != null && httpStatusCode >= 400) {
+      return String.valueOf(httpStatusCode);
+    }
+    return outcome.label();
   }
 
   private String effectiveServiceId(String serviceIdOverride) {
@@ -398,7 +488,87 @@ public final class ClientMetrics {
      * @param httpStatusCode the HTTP status code, or {@code null} when no response was received
      * @param outcome the request's classification
      */
-    void end(Integer httpStatusCode, RequestOutcome outcome);
+    default void end(Integer httpStatusCode, RequestOutcome outcome) {
+      end(httpStatusCode, outcome, null);
+    }
+
+    /**
+     * Records the request with an explicit error type. Only the first call has an effect.
+     *
+     * @param httpStatusCode the HTTP status code, or {@code null} when no response was received
+     * @param outcome the request's classification
+     * @param errorType a low-cardinality error type, or {@code null} to derive it
+     */
+    void end(Integer httpStatusCode, RequestOutcome outcome, String errorType);
+  }
+
+  /** What a network request asked for: its operation and, when known, HTTP details. */
+  public static final class RequestInfo {
+    private final String operation;
+    private final String httpMethod;
+    private final String urlTemplate;
+    private final String serverAddress;
+
+    private RequestInfo(
+        String operation, String httpMethod, String urlTemplate, String serverAddress) {
+      this.operation = operation;
+      this.httpMethod = httpMethod;
+      this.urlTemplate = urlTemplate;
+      this.serverAddress = serverAddress;
+    }
+
+    /**
+     * Describes a request by its native API operation.
+     *
+     * @param operation the native API operation, e.g. {@code "STS.AssumeRole"}
+     * @return the description
+     */
+    public static RequestInfo of(String operation) {
+      return new RequestInfo(operation, null, null, null);
+    }
+
+    /**
+     * Returns a copy with the HTTP method, recorded as {@code http.request.method}.
+     *
+     * @param httpMethod the HTTP method, e.g. {@code "GET"}
+     * @return the updated description
+     */
+    public RequestInfo withHttpMethod(String httpMethod) {
+      return new RequestInfo(operation, httpMethod, urlTemplate, serverAddress);
+    }
+
+    /**
+     * Returns a copy with the URL template, recorded as {@code url.template}. The template must
+     * replace identifiers such as bucket names and object keys with placeholders.
+     *
+     * @param urlTemplate the template, e.g. {@code "/storage/v1/b/{bucket}/o/{object}"}
+     * @return the updated description
+     */
+    public RequestInfo withUrlTemplate(String urlTemplate) {
+      return new RequestInfo(operation, httpMethod, urlTemplate, serverAddress);
+    }
+
+    /**
+     * Returns a copy with the target host, recorded as {@code server.address}.
+     *
+     * @param serverAddress the host, e.g. {@code "storage.googleapis.com"}
+     * @return the updated description
+     */
+    public RequestInfo withServerAddress(String serverAddress) {
+      return new RequestInfo(operation, httpMethod, urlTemplate, serverAddress);
+    }
+  }
+
+  private static final class CurrentCall {
+    private final ClientMetrics owner;
+    private final String operation;
+    private final String serviceId;
+
+    private CurrentCall(ClientMetrics owner, String operation, String serviceId) {
+      this.owner = owner;
+      this.operation = operation;
+      this.serviceId = serviceId;
+    }
   }
 
   /** Builder for {@link ClientMetrics}. */
