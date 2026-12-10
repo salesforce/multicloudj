@@ -162,7 +162,7 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
    * caller retries {@link #receive()}, and the caller controls any backoff. Guarded by {@link
    * #lock}.
    */
-  private Throwable pendingTransientError;
+  private RuntimeException pendingTransientError;
 
   protected AbstractSubscription(
       String providerId,
@@ -288,15 +288,9 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
         }
 
         if (queue.isEmpty() && pendingTransientError != null) {
-          Throwable error = pendingTransientError;
+          RuntimeException error = pendingTransientError;
           pendingTransientError = null;
-          if (error instanceof RuntimeException) {
-            throw (RuntimeException) error;
-          }
-          if (error instanceof Error) {
-            throw (Error) error;
-          }
-          throw new SubstrateSdkException("Transient receive failure", error);
+          throw error;
         }
 
         // Check if we need to prefetch
@@ -738,8 +732,8 @@ public abstract class AbstractSubscription<T extends AbstractSubscription<T>>
         // woken receive() re-reads prefetchInFlight consistently and never re-enters the wait
         // observing a still-true flag whose later clearing would carry no signal.
         prefetchInFlight.set(false);
-        if (isRetryable(t)) {
-          pendingTransientError = t;
+        if (t instanceof RuntimeException && isRetryable(t)) {
+          pendingTransientError = (RuntimeException) t;
         } else {
           permanentError.compareAndSet(null, t);
         }
