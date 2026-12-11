@@ -16,6 +16,7 @@ import com.aliyun.kms20160120.models.ImportKeyMaterialRequest;
 import com.aliyun.kms20160120.models.SetKeyPolicyRequest;
 import com.aliyun.kms20160120.models.TagResourceRequest;
 import com.aliyun.tea.TeaException;
+import com.aliyun.tea.TeaRetryableException;
 import com.aliyun.teaopenapi.models.Config;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,9 +27,11 @@ import com.salesforce.multicloudj.common.ali.AliConstants;
 import com.salesforce.multicloudj.common.ali.AliRetryClassifier;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
+import com.salesforce.multicloudj.common.retries.RetryExecutor;
 import com.salesforce.multicloudj.kms.driver.AbstractKms;
 import com.salesforce.multicloudj.kms.model.ConditionAttribute;
 import com.salesforce.multicloudj.kms.model.CreateKeyRequest;
@@ -50,11 +53,13 @@ import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /** Alibaba Cloud implementation of key management, backed by the KMS OpenAPI client. */
 @AutoService(AbstractKms.class)
@@ -68,16 +73,24 @@ public class AliKms extends AbstractKms {
   private static final int MAX_TIMEOUT_MILLIS = Integer.MAX_VALUE;
 
   private final Client kmsClient;
+  private final RetryExecutor retryExecutor;
 
   /** Constructor used by ServiceLoader; the instance is only good for {@link #builder()}. */
   public AliKms() {
     super(new Builder());
     this.kmsClient = null;
+    this.retryExecutor = new RetryExecutor(null);
   }
 
   public AliKms(Builder builder) {
     super(builder);
     this.kmsClient = builder.kmsClient != null ? builder.kmsClient : createClient(builder);
+    this.retryExecutor =
+        new RetryExecutor(
+            builder.getRetryConfig(),
+            builder.sleeper,
+            () -> System.nanoTime() / 1_000_000L,
+            RetryExecutor::equalJitter);
   }
 
   @Override
@@ -129,13 +142,15 @@ public class AliKms extends AbstractKms {
     }
 
     CreateKeyResponseBodyKeyMetadata metadata =
-        invoke(() -> kmsClient.createKey(nativeRequest)).getBody().getKeyMetadata();
+        invoke(() -> kmsClient.createKey(nativeRequest), AliKms::isThrottled)
+            .getBody()
+            .getKeyMetadata();
     if (request.getKeyName() != null) {
       CreateAliasRequest aliasRequest =
           new CreateAliasRequest()
               .setAliasName(ALIAS_PREFIX + request.getKeyName())
               .setKeyId(metadata.getKeyId());
-      invoke(() -> kmsClient.createAlias(aliasRequest));
+      invoke(() -> kmsClient.createAlias(aliasRequest), AliKms::isThrottled);
     }
     return CreateKeyResponse.builder()
         .keyRef(keyRef(metadata.getKeyId(), metadata.getArn(), null))
@@ -319,12 +334,60 @@ public class AliKms extends AbstractKms {
     T call() throws Exception;
   }
 
+  private <T> T invoke(KmsCall<T> call) {
+    return invoke(call, AliKms::isRetryable);
+  }
+
   /**
-   * Runs a client call. Unchecked failures, including {@link TeaException}, propagate unchanged;
-   * checked ones are wrapped with the original as the cause so that classification stays in {@link
-   * #mapException}.
+   * Runs a client call through the {@link RetryExecutor}, retrying failures that {@code retryable}
+   * accepts with the attempts, backoff, equal jitter on exponential delays, and totalTimeout of
+   * the {@link RetryConfig}. Without a RetryConfig the call is attempted once, because the KMS
+   * client does not retry by default.
+   *
+   * <p>Once retries stop, the last failure propagates unchanged, including when an interrupt ends
+   * the wait for a retry; the executor restores the interrupt flag in that case.
    */
-  private static <T> T invoke(KmsCall<T> call) {
+  private <T> T invoke(KmsCall<T> call, Predicate<Throwable> retryable) {
+    try {
+      return retryExecutor.execute(
+          () -> {
+            try {
+              return invokeOnce(call);
+            } catch (RuntimeException e) {
+              throw new KmsFailure(e);
+            }
+          },
+          error -> error instanceof KmsFailure && retryable.test(error.getCause()));
+    } catch (KmsFailure e) {
+      throw e.failure;
+    } catch (IOException e) {
+      // The executor reports an interrupted wait with the last failure as the cause.
+      if (e.getCause() instanceof KmsFailure) {
+        throw ((KmsFailure) e.getCause()).failure;
+      }
+      throw new KmsCallException(e);
+    }
+  }
+
+  /**
+   * Carries a client failure through {@link RetryExecutor}, which only retries {@link
+   * IOException}; {@link #invoke} unwraps it before the failure reaches {@link #mapException}.
+   */
+  private static final class KmsFailure extends IOException {
+    private final RuntimeException failure;
+
+    KmsFailure(RuntimeException failure) {
+      super(failure);
+      this.failure = failure;
+    }
+  }
+
+  /**
+   * Runs a client call once. Unchecked failures, including {@link TeaException}, propagate
+   * unchanged; checked ones are wrapped with the original as the cause so that classification stays
+   * in {@link #mapException}.
+   */
+  private static <T> T invokeOnce(KmsCall<T> call) {
     try {
       return call.call();
     } catch (RuntimeException e) {
@@ -332,6 +395,46 @@ public class AliKms extends AbstractKms {
     } catch (Exception e) {
       throw new KmsCallException(e);
     }
+  }
+
+  /**
+   * A failure is retryable when the request did not get a response ({@link
+   * TeaRetryableException}, which the client wraps in a {@code TeaUnretryableException} once its
+   * own retries are disabled), when the error code reports throttling, or when the HTTP status is
+   * 5xx, 408 or 429.
+   */
+  static boolean isRetryable(Throwable t) {
+    TeaException tea = ErrorCodeMapping.findTeaException(t);
+    if (tea == null) {
+      return false;
+    }
+    if (tea instanceof TeaRetryableException) {
+      return true;
+    }
+    if (isThrottlingCode(tea)) {
+      return true;
+    }
+    return Boolean.TRUE.equals(AliRetryClassifier.classifyByStatusCode(tea.getStatusCode()));
+  }
+
+  /**
+   * A failure is throttled when the error code reports throttling or the HTTP status is 429. KMS
+   * rejects a throttled request before processing it, so a non-idempotent call such as createKey
+   * or createAlias can be retried without creating a duplicate key or failing on an alias the
+   * first attempt already created. Other failures, such as a 5xx or a lost response, can follow a
+   * request that succeeded, so those calls are not retried on them.
+   */
+  static boolean isThrottled(Throwable t) {
+    TeaException tea = ErrorCodeMapping.findTeaException(t);
+    return tea != null
+        && (isThrottlingCode(tea)
+            || Integer.valueOf(AliRetryClassifier.HTTP_TOO_MANY_REQUESTS)
+                .equals(tea.getStatusCode()));
+  }
+
+  /** The error code reports throttling when {@link ErrorCodeMapping} maps it to exhaustion. */
+  private static boolean isThrottlingCode(TeaException tea) {
+    return ErrorCodeMapping.getException(tea) == ResourceExhaustedException.class;
   }
 
   /** Carries a checked exception thrown by the KMS client. */
@@ -406,6 +509,7 @@ public class AliKms extends AbstractKms {
 
   public static class Builder extends AbstractKms.Builder<AliKms, Builder> {
     private Client kmsClient;
+    private RetryExecutor.Sleeper sleeper = Thread::sleep;
 
     public Builder() {
       providerId(AliConstants.PROVIDER_ID);
@@ -413,13 +517,19 @@ public class AliKms extends AbstractKms {
 
     /**
      * Supplies a preconfigured KMS client, which takes precedence over region, endpoint,
-     * credentials and retry settings.
+     * credentials and the retry configuration's attemptTimeout. Retries still follow the retry
+     * configuration.
      *
      * @param kmsClient the client to use
      * @return An instance of self
      */
     public Builder withKmsClient(Client kmsClient) {
       this.kmsClient = kmsClient;
+      return this;
+    }
+
+    Builder withSleeper(RetryExecutor.Sleeper sleeper) {
+      this.sleeper = sleeper;
       return this;
     }
 

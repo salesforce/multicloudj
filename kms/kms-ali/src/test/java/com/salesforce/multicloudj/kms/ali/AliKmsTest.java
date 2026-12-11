@@ -2,13 +2,17 @@ package com.salesforce.multicloudj.kms.ali;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -38,12 +42,15 @@ import com.aliyun.kms20160120.models.ImportKeyMaterialRequest;
 import com.aliyun.kms20160120.models.SetKeyPolicyRequest;
 import com.aliyun.kms20160120.models.TagResourceRequest;
 import com.aliyun.tea.TeaException;
+import com.aliyun.tea.TeaRetryableException;
+import com.aliyun.tea.TeaUnretryableException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.kms.client.KmsClient;
 import com.salesforce.multicloudj.kms.model.ExpirationModel;
 import com.salesforce.multicloudj.kms.model.GetImportParametersRequest;
@@ -61,7 +68,9 @@ import com.salesforce.multicloudj.kms.model.WrappingAlgorithm;
 import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -622,5 +631,238 @@ class AliKmsTest {
   @Test
   void closeDoesNotFail() {
     kms.close();
+  }
+
+  // ---- retry configuration ----
+
+  private static TeaException teaError(String code, int status) {
+    TeaException e = new TeaException();
+    e.setCode(code);
+    e.setStatusCode(status);
+    return e;
+  }
+
+  private AliKms retryingKms(RetryConfig retryConfig, List<Long> sleeps) {
+    return new AliKms.Builder()
+        .withRegion(REGION)
+        .withKmsClient(client)
+        .withRetryConfig(retryConfig)
+        .withSleeper(sleeps::add)
+        .build();
+  }
+
+  @Test
+  void failuresAreNotRetriedWithoutRetryConfig() throws Exception {
+    doThrow(teaError("InternalFailure", 503)).when(client).enableKey(any());
+
+    assertThrows(TeaException.class, () -> kms.enableKey(KEY));
+
+    verify(client, times(1)).enableKey(any());
+  }
+
+  @Test
+  void fixedRetriesStopAtMaxAttemptsAndRethrowLastFailure() throws Exception {
+    TeaException last = teaError("InternalFailure", 503);
+    doThrow(teaError("InternalFailure", 503)).doThrow(last).when(client).enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(
+            RetryConfig.builder()
+                .mode(RetryConfig.Mode.FIXED)
+                .maxAttempts(2)
+                .fixedDelayMillis(50)
+                .build(),
+            sleeps);
+
+    assertSame(last, assertThrows(TeaException.class, () -> retrying.enableKey(KEY)));
+
+    verify(client, times(2)).enableKey(any());
+    assertEquals(List.of(50L), sleeps);
+  }
+
+  @Test
+  void nonRetryableFailuresAreAttemptedOnce() throws Exception {
+    doThrow(teaError("InvalidParameter", 400)).when(client).enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(
+            RetryConfig.builder()
+                .mode(RetryConfig.Mode.FIXED)
+                .maxAttempts(3)
+                .fixedDelayMillis(10)
+                .build(),
+            sleeps);
+
+    assertThrows(TeaException.class, () -> retrying.enableKey(KEY));
+
+    verify(client, times(1)).enableKey(any());
+    assertTrue(sleeps.isEmpty());
+  }
+
+  @Test
+  void failuresWithoutStatusCodeAreAttemptedOnceAndMapped() throws Exception {
+    TeaException noStatus = new TeaException();
+    noStatus.setCode("InvalidCredentials");
+    doThrow(noStatus).when(client).enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(
+            RetryConfig.builder()
+                .mode(RetryConfig.Mode.FIXED)
+                .maxAttempts(3)
+                .fixedDelayMillis(10)
+                .build(),
+            sleeps);
+
+    TeaException thrown = assertThrows(TeaException.class, () -> retrying.enableKey(KEY));
+
+    assertSame(noStatus, thrown);
+    verify(client, times(1)).enableKey(any());
+    assertTrue(sleeps.isEmpty());
+    assertNotNull(retrying.mapException(thrown));
+  }
+
+  @Test
+  void throttlingAndNetworkFailuresAreRetried() throws Exception {
+    doThrow(teaError("Throttling.User", 400))
+        .doThrow(new TeaUnretryableException(new TeaRetryableException()))
+        .doReturn(null)
+        .when(client)
+        .enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(
+            RetryConfig.builder()
+                .mode(RetryConfig.Mode.FIXED)
+                .maxAttempts(3)
+                .fixedDelayMillis(10)
+                .build(),
+            sleeps);
+
+    retrying.enableKey(KEY);
+
+    verify(client, times(3)).enableKey(any());
+    assertEquals(List.of(10L, 10L), sleeps);
+  }
+
+  @Test
+  void exponentialBackoffAppliesEqualJitter() throws Exception {
+    int[] calls = {0};
+    doAnswer(
+            invocation -> {
+              if (++calls[0] <= 50) {
+                throw teaError("InternalFailure", 503);
+              }
+              return null;
+            })
+        .when(client)
+        .enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(
+            RetryConfig.builder()
+                .mode(RetryConfig.Mode.EXPONENTIAL)
+                .maxAttempts(51)
+                .initialDelayMillis(1000)
+                .maxDelayMillis(1000)
+                .build(),
+            sleeps);
+
+    retrying.enableKey(KEY);
+
+    assertEquals(50, sleeps.size());
+    assertTrue(sleeps.stream().allMatch(s -> s >= 500 && s <= 1000), "sleeps were " + sleeps);
+    assertTrue(sleeps.stream().distinct().count() > 1, "sleeps were not jittered: " + sleeps);
+  }
+
+  @Test
+  void interruptDuringRetryDelayStopsRetrying() throws Exception {
+    TeaException failure = teaError("InternalFailure", 503);
+    doThrow(failure).when(client).enableKey(any());
+    AliKms retrying =
+        new AliKms.Builder()
+            .withRegion(REGION)
+            .withKmsClient(client)
+            .withRetryConfig(
+                RetryConfig.builder()
+                    .mode(RetryConfig.Mode.FIXED)
+                    .maxAttempts(3)
+                    .fixedDelayMillis(100)
+                    .build())
+            .withSleeper(
+                millis -> {
+                  throw new InterruptedException();
+                })
+            .build();
+
+    try {
+      assertSame(failure, assertThrows(TeaException.class, () -> retrying.enableKey(KEY)));
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+    verify(client, times(1)).enableKey(any());
+  }
+
+  @Test
+  void createKeyIsRetriedOnlyWhileThrottled() throws Exception {
+    TeaException serverError = teaError("InternalFailure", 503);
+    doThrow(teaError("Throttling.User", 400))
+        .doThrow(teaError("TooManyRequests", 429))
+        .doThrow(serverError)
+        .when(client)
+        .createKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(5).build(), sleeps);
+
+    assertSame(
+        serverError,
+        assertThrows(
+            TeaException.class,
+            () ->
+                retrying.createKey(
+                    com.salesforce.multicloudj.kms.model.CreateKeyRequest.builder().build())));
+
+    verify(client, times(3)).createKey(any());
+  }
+
+  @Test
+  void createKeyIsNotRetriedOnNetworkFailure() throws Exception {
+    doThrow(new TeaUnretryableException(new TeaRetryableException()))
+        .when(client)
+        .createKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(3).build(), sleeps);
+
+    assertThrows(
+        TeaUnretryableException.class,
+        () ->
+            retrying.createKey(
+                com.salesforce.multicloudj.kms.model.CreateKeyRequest.builder().build()));
+
+    verify(client, times(1)).createKey(any());
+    assertTrue(sleeps.isEmpty());
+  }
+
+  @Test
+  void createAliasIsRetriedOnlyWhileThrottled() throws Exception {
+    when(client.createKey(any())).thenReturn(createKeyResponse("Enabled"));
+    TeaException serverError = teaError("InternalFailure", 503);
+    doThrow(teaError("Throttling.User", 400)).doThrow(serverError).when(client).createAlias(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(5).build(), sleeps);
+
+    assertSame(
+        serverError,
+        assertThrows(
+            TeaException.class,
+            () ->
+                retrying.createKey(
+                    com.salesforce.multicloudj.kms.model.CreateKeyRequest.builder()
+                        .keyName("my-key")
+                        .build())));
+
+    verify(client, times(1)).createKey(any());
+    verify(client, times(2)).createAlias(any());
   }
 }
