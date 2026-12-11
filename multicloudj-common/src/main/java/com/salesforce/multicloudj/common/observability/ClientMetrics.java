@@ -45,9 +45,11 @@ import org.slf4j.LoggerFactory;
  *       load a client puts on the cloud service.
  * </ul>
  *
- * <p>Every measurement carries the caller's {@code service_id}, resolved in this order: the value
- * set on the client builder, the OpenTelemetry service name ({@code otel.service.name} system
- * property or {@code OTEL_SERVICE_NAME} environment variable), then {@value #UNKNOWN_SERVICE_ID}.
+ * <p>A measurement carries {@code service_id} only when the caller sets one, on the client builder
+ * or per call through {@link OperationContext}. Without it, the OpenTelemetry resource attribute
+ * {@code service.name}, which the application's OpenTelemetry SDK attaches to everything it
+ * exports, identifies the calling service. The per-call value lets one client shared by several
+ * logical callers in a process attribute each call to its caller.
  *
  * <p>Nothing is exported unless the application installs an OpenTelemetry SDK; with only the API
  * on the classpath every measurement is a no-op. A disabled instance records nothing and provider
@@ -60,9 +62,6 @@ public final class ClientMetrics {
   static final String INSTRUMENTATION_SCOPE = "com.salesforce.multicloudj";
   static final String OPERATION_DURATION = "multicloudj.client.operation.duration";
   static final String REQUEST_DURATION = "multicloudj.client.request.duration";
-
-  /** The {@code service_id} recorded when the caller's identity is not configured. */
-  public static final String UNKNOWN_SERVICE_ID = "unknown";
 
   // Bucket boundaries OpenTelemetry recommends for client request durations in seconds; the SDK
   // default boundaries are sized for milliseconds and would put every call in the first bucket.
@@ -90,9 +89,6 @@ public final class ClientMetrics {
   private static final ContextKey<CurrentCall> CURRENT_CALL =
       ContextKey.named("multicloudj-client-call");
 
-  static final String OTEL_SERVICE_NAME_PROPERTY = "otel.service.name";
-  static final String OTEL_SERVICE_NAME_ENV = "OTEL_SERVICE_NAME";
-
   // Allowed characters and length fit both a metric attribute value and a User-Agent token.
   private static final Pattern SERVICE_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,50}$");
 
@@ -111,7 +107,7 @@ public final class ClientMetrics {
 
   private ClientMetrics() {
     this.enabled = false;
-    this.serviceId = UNKNOWN_SERVICE_ID;
+    this.serviceId = null;
     this.clientAttributes = Attributes.empty();
     this.operationDuration = null;
     this.requestDuration = null;
@@ -119,8 +115,9 @@ public final class ClientMetrics {
 
   private ClientMetrics(Builder builder) {
     this.enabled = true;
-    this.serviceId = resolveServiceId(builder.serviceId);
-    AttributesBuilder attributes = Attributes.builder().put(SERVICE_ID, serviceId);
+    this.serviceId = builder.serviceId;
+    AttributesBuilder attributes = Attributes.builder();
+    putIfPresent(attributes, SERVICE_ID, serviceId);
     putIfPresent(attributes, SDK_SERVICE, builder.sdkService);
     putIfPresent(attributes, SDK_PROVIDER, builder.providerId);
     putIfPresent(attributes, CLOUD_REGION, builder.region);
@@ -190,9 +187,9 @@ public final class ClientMetrics {
   }
 
   /**
-   * Returns the resolved service ID recorded on every measurement.
+   * Returns the service ID set on the client builder.
    *
-   * @return the service ID, never {@code null}
+   * @return the service ID, or {@code null} when none is set
    */
   public String getServiceId() {
     return serviceId;
@@ -218,7 +215,7 @@ public final class ClientMetrics {
    *
    * @param operation the client operation name, e.g. {@code "upload"}
    * @param serviceIdOverride the caller's service ID for this call; when {@code null} or invalid,
-   *     the client's service ID is recorded
+   *     the client's service ID, if any, is recorded
    * @param call the operation to run
    * @param <T> the result type
    * @return whatever {@code call} returns
@@ -260,7 +257,7 @@ public final class ClientMetrics {
    *
    * @param operation the client operation name, e.g. {@code "upload"}
    * @param serviceIdOverride the caller's service ID for this call; when {@code null} or invalid,
-   *     the client's service ID is recorded
+   *     the client's service ID, if any, is recorded
    * @return a timer that records the operation when ended; only its first {@code end} call counts
    */
   public OperationTimer startOperation(String operation, String serviceIdOverride) {
@@ -328,7 +325,7 @@ public final class ClientMetrics {
     CurrentCall call = Context.current().get(CURRENT_CALL);
     if (call != null && call.owner == this) {
       attributes.put(OPERATION, call.operation);
-      attributes.put(SERVICE_ID, call.serviceId);
+      putIfPresent(attributes, SERVICE_ID, call.serviceId);
     }
     if (httpStatusCode != null) {
       attributes.put(HTTP_STATUS_CODE, (long) httpStatusCode);
@@ -404,9 +401,9 @@ public final class ClientMetrics {
       String operation, String callServiceId, long startNanos, String errorCategory) {
     AttributesBuilder attributes =
         clientAttributes.toBuilder()
-            .put(SERVICE_ID, callServiceId)
             .put(OPERATION, operation)
             .put(OUTCOME, errorCategory == null ? "success" : "failure");
+    putIfPresent(attributes, SERVICE_ID, callServiceId);
     if (errorCategory != null) {
       attributes.put(ERROR_CATEGORY, errorCategory);
     }
@@ -438,27 +435,6 @@ public final class ClientMetrics {
     categories.put(TransactionFailedException.class, "transaction_failed");
     categories.put(BatchOperationException.class, "partial_failure");
     return categories;
-  }
-
-  private static String resolveServiceId(String explicit) {
-    if (explicit != null) {
-      return explicit;
-    }
-    String fromOtel = System.getProperty(OTEL_SERVICE_NAME_PROPERTY);
-    if (fromOtel == null || fromOtel.isEmpty()) {
-      fromOtel = System.getenv(OTEL_SERVICE_NAME_ENV);
-    }
-    if (fromOtel == null || fromOtel.isEmpty()) {
-      return UNKNOWN_SERVICE_ID;
-    }
-    if (!SERVICE_ID_PATTERN.matcher(fromOtel).matches()) {
-      log.warn(
-          "OpenTelemetry service name '{}' is not a valid service_id; recording '{}' instead",
-          fromOtel,
-          UNKNOWN_SERVICE_ID);
-      return UNKNOWN_SERVICE_ID;
-    }
-    return fromOtel;
   }
 
   private static void putIfPresent(
@@ -630,8 +606,8 @@ public final class ClientMetrics {
     /**
      * Sets the caller's service ID.
      *
-     * @param serviceId the service ID, or {@code null} to fall back to the OpenTelemetry service
-     *     name
+     * @param serviceId the service ID, or {@code null} to record none and let the OpenTelemetry
+     *     resource's {@code service.name} identify the service
      * @return this builder
      * @throws InvalidArgumentException if the service ID is invalid
      */

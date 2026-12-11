@@ -269,7 +269,8 @@ public abstract class AbstractSts implements Provider {
 
     /**
      * Sets the ID of the calling service, recorded as {@code service_id} on every metric. When not
-     * set, the OpenTelemetry service name is used, then {@code unknown}.
+     * set, metrics carry no {@code service_id}, and the OpenTelemetry resource's {@code
+     * service.name} identifies the service.
      *
      * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'.
      * @return This Builder instance.
