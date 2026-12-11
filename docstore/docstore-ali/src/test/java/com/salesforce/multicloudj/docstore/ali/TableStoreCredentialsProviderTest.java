@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.alicloud.openservices.tablestore.core.auth.CredentialsProvider;
 import com.alicloud.openservices.tablestore.core.auth.DefaultCredentials;
 import com.alicloud.openservices.tablestore.core.auth.ServiceCredentials;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
@@ -96,5 +97,10 @@ class TableStoreCredentialsProviderTest {
         UnSupportedOperationException.class,
         () -> provider.setCredentials(new DefaultCredentials("other", "other", "other")));
     assertEquals("key", provider.getCredentials().getAccessKeyId());
+  }
+
+  @Test
+  void supplierCredentialsProviderRejectsANullSupplier() {
+    assertThrows(InvalidArgumentException.class, () -> new SupplierCredentialsProvider(null));
   }
 }

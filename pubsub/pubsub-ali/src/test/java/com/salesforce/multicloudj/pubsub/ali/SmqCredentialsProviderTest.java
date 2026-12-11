@@ -157,4 +157,9 @@ public class SmqCredentialsProviderTest {
 
     assertSame(failure, assertThrows(UnAuthorizedException.class, provider::getCredentials));
   }
+
+  @Test
+  void supplierCredentialsProviderRejectsANullSupplier() {
+    assertThrows(InvalidArgumentException.class, () -> new SupplierCredentialsProvider(null));
+  }
 }

@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.blob.ali;
 import com.aliyun.sdk.service.oss2.credentials.Credentials;
 import com.aliyun.sdk.service.oss2.credentials.CredentialsProvider;
 import com.salesforce.multicloudj.common.ali.SessionCredentialsValidator;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.util.function.Supplier;
 
@@ -23,6 +24,9 @@ class SupplierCredentialsProvider implements CredentialsProvider {
   private final Supplier<StsCredentials> credentialsSupplier;
 
   SupplierCredentialsProvider(Supplier<StsCredentials> credentialsSupplier) {
+    if (credentialsSupplier == null) {
+      throw new InvalidArgumentException("credentialsSupplier must not be null");
+    }
     this.credentialsSupplier = credentialsSupplier;
   }
 

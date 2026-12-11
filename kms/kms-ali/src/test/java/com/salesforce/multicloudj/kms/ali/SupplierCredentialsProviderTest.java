@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.aliyun.credentials.Client;
 import com.aliyun.credentials.models.CredentialModel;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.time.Instant;
@@ -66,5 +67,12 @@ class SupplierCredentialsProviderTest {
             });
 
     assertSame(failure, assertThrows(UnAuthorizedException.class, client::getCredential));
+  }
+
+  @Test
+  void rejectsANullSupplier() {
+    assertThrows(InvalidArgumentException.class, () -> new SupplierCredentialsProvider(null));
+    assertThrows(
+        InvalidArgumentException.class, () -> SupplierCredentialsProvider.credentialClient(null));
   }
 }

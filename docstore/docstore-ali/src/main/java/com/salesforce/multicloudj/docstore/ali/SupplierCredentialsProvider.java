@@ -4,6 +4,7 @@ import com.alicloud.openservices.tablestore.core.auth.CredentialsProvider;
 import com.alicloud.openservices.tablestore.core.auth.DefaultCredentials;
 import com.alicloud.openservices.tablestore.core.auth.ServiceCredentials;
 import com.salesforce.multicloudj.common.ali.SessionCredentialsValidator;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.util.function.Supplier;
@@ -22,6 +23,9 @@ class SupplierCredentialsProvider implements CredentialsProvider {
   private final Supplier<StsCredentials> credentialsSupplier;
 
   SupplierCredentialsProvider(Supplier<StsCredentials> credentialsSupplier) {
+    if (credentialsSupplier == null) {
+      throw new InvalidArgumentException("credentialsSupplier must not be null");
+    }
     this.credentialsSupplier = credentialsSupplier;
   }
 

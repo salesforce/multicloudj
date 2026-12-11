@@ -4,6 +4,7 @@ import com.aliyuncs.auth.AlibabaCloudCredentials;
 import com.aliyuncs.auth.AlibabaCloudCredentialsProvider;
 import com.aliyuncs.auth.BasicSessionCredentials;
 import com.salesforce.multicloudj.common.ali.SessionCredentialsValidator;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.util.function.Supplier;
 
@@ -28,6 +29,9 @@ class SupplierCredentialsProvider implements AlibabaCloudCredentialsProvider {
   private final Supplier<StsCredentials> credentialsSupplier;
 
   SupplierCredentialsProvider(Supplier<StsCredentials> credentialsSupplier) {
+    if (credentialsSupplier == null) {
+      throw new InvalidArgumentException("credentialsSupplier must not be null");
+    }
     this.credentialsSupplier = credentialsSupplier;
   }
 
