@@ -131,10 +131,21 @@ public abstract class AliBaseTopic<T extends AliBaseTopic<T>> extends AbstractTo
   /** The SMQ client whose HTTP resources this publisher owns; closed by {@link #close()}. */
   private final MNSClient smqClient;
 
+  private final SmqCredentialsPreCheck credentialsPreCheck;
+
   protected AliBaseTopic(Builder<?, T> builder) {
     super(builder);
     this.bodyEncodingStrategy = builder.bodyEncodingStrategy;
     this.smqClient = builder.smqClient;
+    this.credentialsPreCheck = SmqCredentialsPreCheck.of(credentialsOverrider);
+  }
+
+  /**
+   * Resolves the session credentials supplier, if any, so its failure surfaces from the calling
+   * operation before a request is sent. Subclasses call this before each SMQ network call.
+   */
+  final void verifyCredentials() {
+    credentialsPreCheck.verify();
   }
 
   /**

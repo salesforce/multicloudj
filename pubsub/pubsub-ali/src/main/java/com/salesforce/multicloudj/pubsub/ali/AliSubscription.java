@@ -65,6 +65,7 @@ public class AliSubscription extends AbstractSubscription<AliSubscription> {
   private final MNSClient smqClient;
   private final CloudQueue queue;
   private final int waitSeconds;
+  private final SmqCredentialsPreCheck credentialsPreCheck;
 
   public AliSubscription() {
     this(new Builder());
@@ -75,6 +76,7 @@ public class AliSubscription extends AbstractSubscription<AliSubscription> {
     this.smqClient = builder.smqClient;
     this.queue = builder.queue;
     this.waitSeconds = clampWaitSeconds(builder.waitSeconds);
+    this.credentialsPreCheck = SmqCredentialsPreCheck.of(credentialsOverrider);
   }
 
   private static int clampWaitSeconds(long waitSeconds) {
@@ -88,6 +90,7 @@ public class AliSubscription extends AbstractSubscription<AliSubscription> {
 
   @Override
   protected List<Message> doReceiveBatch(int batchSize) {
+    credentialsPreCheck.verify();
     int n = Math.min(batchSize, MAX_BATCH_SIZE);
     List<com.aliyun.mns.model.Message> raw;
     try {
@@ -277,6 +280,7 @@ public class AliSubscription extends AbstractSubscription<AliSubscription> {
     for (int i = 0; i < receiptHandles.size(); i += MAX_BATCH_SIZE) {
       int end = Math.min(i + MAX_BATCH_SIZE, receiptHandles.size());
       List<String> chunk = new ArrayList<>(receiptHandles.subList(i, end));
+      credentialsPreCheck.verify();
       try {
         queue.batchDeleteMessage(chunk);
       } catch (BatchDeleteException e) {
@@ -361,6 +365,7 @@ public class AliSubscription extends AbstractSubscription<AliSubscription> {
       Duration timeout =
           nack.getVisibilityTimeout() != null ? nack.getVisibilityTimeout() : subscriptionDefault;
       int seconds = clampVisibility(timeout);
+      credentialsPreCheck.verify();
       try {
         queue.changeMessageVisibility(receiptHandleOf(nack.getAckID()), seconds);
       } catch (ServiceException e) {

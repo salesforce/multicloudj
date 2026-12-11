@@ -108,6 +108,7 @@ public class AliSmqTopic extends AliBaseTopic<AliSmqTopic> {
       topicMessages.add(toTopicMessage(message));
     }
     for (TopicMessage topicMessage : topicMessages) {
+      verifyCredentials();
       topic.publishMessage(topicMessage);
     }
   }

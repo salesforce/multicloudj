@@ -4,10 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.when;
 
 import com.aliyun.mns.client.CloudAccount;
 import com.aliyun.mns.client.MNSClient;
 import com.aliyun.mns.common.http.ClientConfiguration;
+import com.aliyuncs.auth.AlibabaCloudCredentialsProvider;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
@@ -15,7 +19,12 @@ import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.net.URI;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedConstruction;
 
 public class SmqClientFactoryTest {
 
@@ -193,6 +202,42 @@ public class SmqClientFactoryTest {
       assertNotNull(client);
     } finally {
       client.close();
+    }
+  }
+
+  @Test
+  void theConstructedAccountResolvesTheSupplierCredentialsOnEveryRequest() throws Exception {
+    AtomicInteger resolutions = new AtomicInteger();
+    Supplier<StsCredentials> supplier =
+        () ->
+            new StsCredentials(
+                "key" + resolutions.incrementAndGet(),
+                "secret",
+                "token",
+                Instant.now().plusSeconds(3600));
+    CredentialsOverrider overrider = mock(CredentialsOverrider.class);
+    when(overrider.getType()).thenReturn(CredentialsType.SESSION);
+    when(overrider.getSessionCredentialsSupplier()).thenReturn(supplier);
+    AtomicReference<AlibabaCloudCredentialsProvider> passedToTheAccount = new AtomicReference<>();
+
+    // The account keeps its credentials provider in a private field, so the provider handed to its
+    // constructor is observed instead; the SDK asks it for credentials on every request.
+    try (MockedConstruction<CloudAccount> constructed =
+        mockConstruction(
+            CloudAccount.class,
+            (account, context) ->
+                context.arguments().stream()
+                    .filter(AlibabaCloudCredentialsProvider.class::isInstance)
+                    .map(AlibabaCloudCredentialsProvider.class::cast)
+                    .findFirst()
+                    .ifPresent(passedToTheAccount::set))) {
+      SmqClientFactory.buildCloudAccount(ENDPOINT, overrider, null);
+
+      assertEquals(1, constructed.constructed().size());
+      assertEquals(0, resolutions.get());
+      assertEquals("key1", passedToTheAccount.get().getCredentials().getAccessKeyId());
+      assertEquals("key2", passedToTheAccount.get().getCredentials().getAccessKeyId());
+      assertEquals(2, resolutions.get());
     }
   }
 }
