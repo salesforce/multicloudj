@@ -59,8 +59,6 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
-import java.util.function.LongSupplier;
-import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 
 /** Alibaba Cloud implementation of key management, backed by the KMS OpenAPI client. */
@@ -89,7 +87,10 @@ public class AliKms extends AbstractKms {
     this.kmsClient = builder.kmsClient != null ? builder.kmsClient : createClient(builder);
     this.retryExecutor =
         new RetryExecutor(
-            builder.getRetryConfig(), builder.sleeper, builder.clockMillis, builder.jitter);
+            builder.getRetryConfig(),
+            builder.sleeper,
+            () -> System.nanoTime() / 1_000_000L,
+            RetryExecutor::equalJitter);
   }
 
   @Override
@@ -509,8 +510,6 @@ public class AliKms extends AbstractKms {
   public static class Builder extends AbstractKms.Builder<AliKms, Builder> {
     private Client kmsClient;
     private RetryExecutor.Sleeper sleeper = Thread::sleep;
-    private LongSupplier clockMillis = () -> System.nanoTime() / 1_000_000L;
-    private LongUnaryOperator jitter = RetryExecutor::equalJitter;
 
     public Builder() {
       providerId(AliConstants.PROVIDER_ID);
@@ -531,16 +530,6 @@ public class AliKms extends AbstractKms {
 
     Builder withSleeper(RetryExecutor.Sleeper sleeper) {
       this.sleeper = sleeper;
-      return this;
-    }
-
-    Builder withClockMillis(LongSupplier clockMillis) {
-      this.clockMillis = clockMillis;
-      return this;
-    }
-
-    Builder withJitter(LongUnaryOperator jitter) {
-      this.jitter = jitter;
       return this;
     }
 
