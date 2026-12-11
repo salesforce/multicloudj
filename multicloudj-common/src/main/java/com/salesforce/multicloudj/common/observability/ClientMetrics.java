@@ -40,9 +40,11 @@ import org.slf4j.LoggerFactory;
  *   <li>{@value #OPERATION_DURATION}: one measurement per public client call, from the call until
  *       it returns or throws. Includes credential resolution, every retry and back-off, and calls
  *       that fail before any request is sent.
- *   <li>{@value #REQUEST_DURATION}: one measurement per network request the provider SDK sends,
- *       recorded by a provider adapter. Retries are separate measurements, so this reflects the
- *       load a client puts on the cloud service.
+ *   <li>{@value #REQUEST_DURATION}: one measurement per request a provider adapter observes. Where
+ *       the provider SDK exposes HTTP attempts, each attempt is a measurement, so retries count
+ *       separately and the metric reflects the load a client puts on the cloud service. Where it
+ *       exposes only whole calls, each call is one measurement and its duration includes any
+ *       retries the SDK makes inside it.
  * </ul>
  *
  * <p>A measurement carries {@code service_id} only when the caller sets one, on the client builder
@@ -102,15 +104,12 @@ public final class ClientMetrics {
   private final boolean enabled;
   private final String serviceId;
   private final Attributes clientAttributes;
-  private final DoubleHistogram operationDuration;
-  private final DoubleHistogram requestDuration;
+  private volatile Instruments instruments;
 
   private ClientMetrics() {
     this.enabled = false;
     this.serviceId = null;
     this.clientAttributes = Attributes.empty();
-    this.operationDuration = null;
-    this.requestDuration = null;
   }
 
   private ClientMetrics(Builder builder) {
@@ -122,24 +121,29 @@ public final class ClientMetrics {
     putIfPresent(attributes, SDK_PROVIDER, builder.providerId);
     putIfPresent(attributes, CLOUD_REGION, builder.region);
     this.clientAttributes = attributes.build();
+    if (builder.openTelemetry != null) {
+      this.instruments = new Instruments(builder.openTelemetry);
+    }
+  }
 
-    OpenTelemetry openTelemetry =
-        builder.openTelemetry != null ? builder.openTelemetry : GlobalOpenTelemetry.get();
-    Meter meter = openTelemetry.getMeter(INSTRUMENTATION_SCOPE);
-    this.operationDuration =
-        meter
-            .histogramBuilder(OPERATION_DURATION)
-            .setUnit("s")
-            .setDescription("Duration of each SDK client operation.")
-            .setExplicitBucketBoundariesAdvice(DURATION_BUCKETS)
-            .build();
-    this.requestDuration =
-        meter
-            .histogramBuilder(REQUEST_DURATION)
-            .setUnit("s")
-            .setDescription("Duration of each network request sent by the provider SDK.")
-            .setExplicitBucketBoundariesAdvice(DURATION_BUCKETS)
-            .build();
+  /**
+   * Returns the histograms to record to, or {@code null} while no OpenTelemetry instance is
+   * available. Without an explicit instance this binds to {@link GlobalOpenTelemetry} on the first
+   * measurement after the application registers one. {@code GlobalOpenTelemetry.get()} is not
+   * called before then, because with nothing registered it installs a no-op global and the
+   * application's own later {@code GlobalOpenTelemetry.set} would throw.
+   */
+  private Instruments instruments() {
+    Instruments current = instruments;
+    if (current != null || !GlobalOpenTelemetry.isSet()) {
+      return current;
+    }
+    synchronized (this) {
+      if (instruments == null) {
+        instruments = new Instruments(GlobalOpenTelemetry.get());
+      }
+      return instruments;
+    }
   }
 
   /**
@@ -282,7 +286,8 @@ public final class ClientMetrics {
   }
 
   /**
-   * Records one network request whose duration the provider SDK measured.
+   * Records one request whose duration the provider SDK measured: an HTTP attempt, or a whole
+   * provider SDK call when the SDK does not expose attempts.
    *
    * @param requestOperation the native API operation, e.g. {@code "STS.AssumeRole"}
    * @param duration how long the request took
@@ -296,7 +301,8 @@ public final class ClientMetrics {
   }
 
   /**
-   * Records one network request.
+   * Records one request: an HTTP attempt, or a whole provider SDK call when the SDK does not
+   * expose attempts.
    *
    * <p>When the request is recorded on the thread running one of this client's operations, it
    * also carries that operation's name as {@code operation} and its service ID.
@@ -337,7 +343,10 @@ public final class ClientMetrics {
     putIfPresent(attributes, HTTP_METHOD, request.httpMethod);
     putIfPresent(attributes, URL_TEMPLATE, request.urlTemplate);
     putIfPresent(attributes, SERVER_ADDRESS, request.serverAddress);
-    requestDuration.record(duration.toNanos() / 1_000_000_000.0, attributes.build());
+    Instruments target = instruments();
+    if (target != null) {
+      target.requestDuration.record(duration.toNanos() / 1_000_000_000.0, attributes.build());
+    }
   }
 
   /**
@@ -407,8 +416,11 @@ public final class ClientMetrics {
     if (errorCategory != null) {
       attributes.put(ERROR_CATEGORY, errorCategory);
     }
-    operationDuration.record(
-        (System.nanoTime() - startNanos) / 1_000_000_000.0, attributes.build());
+    Instruments target = instruments();
+    if (target != null) {
+      target.operationDuration.record(
+          (System.nanoTime() - startNanos) / 1_000_000_000.0, attributes.build());
+    }
   }
 
   static String errorCategory(Throwable failure) {
@@ -535,6 +547,29 @@ public final class ClientMetrics {
     }
   }
 
+  private static final class Instruments {
+    private final DoubleHistogram operationDuration;
+    private final DoubleHistogram requestDuration;
+
+    private Instruments(OpenTelemetry openTelemetry) {
+      Meter meter = openTelemetry.getMeter(INSTRUMENTATION_SCOPE);
+      this.operationDuration =
+          meter
+              .histogramBuilder(OPERATION_DURATION)
+              .setUnit("s")
+              .setDescription("Duration of each SDK client operation.")
+              .setExplicitBucketBoundariesAdvice(DURATION_BUCKETS)
+              .build();
+      this.requestDuration =
+          meter
+              .histogramBuilder(REQUEST_DURATION)
+              .setUnit("s")
+              .setDescription("Duration of each network request sent by the provider SDK.")
+              .setExplicitBucketBoundariesAdvice(DURATION_BUCKETS)
+              .build();
+    }
+  }
+
   private static final class CurrentCall {
     private final ClientMetrics owner;
     private final String operation;
@@ -619,7 +654,8 @@ public final class ClientMetrics {
     /**
      * Sets the OpenTelemetry instance to record to.
      *
-     * @param openTelemetry the instance, or {@code null} to use {@link GlobalOpenTelemetry}
+     * @param openTelemetry the instance, or {@code null} to use {@link GlobalOpenTelemetry} once
+     *     the application registers one; measurements taken before then are dropped
      * @return this builder
      */
     public Builder openTelemetry(OpenTelemetry openTelemetry) {
