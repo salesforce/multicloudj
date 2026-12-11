@@ -1330,7 +1330,9 @@ public class BucketClient implements AutoCloseable {
 
     /**
      * Sets the ID of the calling service, recorded as {@code service_id} on every metric. A
-     * per-call {@code OperationContext} service ID takes precedence for the operation metric.
+     * per-call {@code OperationContext} service ID takes precedence for that call. When neither is
+     * set, metrics carry no {@code service_id}, and the OpenTelemetry resource's {@code
+     * service.name} identifies the service.
      *
      * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'
      * @return An instance of self

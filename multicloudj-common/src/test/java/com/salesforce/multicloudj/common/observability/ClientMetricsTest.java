@@ -28,7 +28,7 @@ class ClientMetricsTest {
   void resetGlobalState() {
     MultiCloudJObservability.setDefaultMetricsEnabled(null);
     System.clearProperty(MultiCloudJObservability.METRICS_ENABLED_PROPERTY);
-    System.clearProperty(ClientMetrics.OTEL_SERVICE_NAME_PROPERTY);
+    System.clearProperty("otel.service.name");
   }
 
   private static ClientMetrics.Builder enabledBuilder() {
@@ -182,27 +182,51 @@ class ClientMetricsTest {
   }
 
   @Test
-  void serviceIdFallsBackToTheOpenTelemetryServiceName() {
-    System.setProperty(ClientMetrics.OTEL_SERVICE_NAME_PROPERTY, "billing-api");
+  void serviceIdIsOmittedWhenTheCallerSetsNone() {
+    // The OpenTelemetry service name is a resource attribute; it is not copied into service_id.
+    System.setProperty("otel.service.name", "billing-api");
+    ClientMetrics metrics = enabledBuilder().serviceId(null).build();
 
-    assertEquals("billing-api", enabledBuilder().serviceId(null).build().getServiceId());
-    assertEquals("checkout", enabledBuilder().build().getServiceId());
+    metrics.recordOperation(
+        "upload",
+        () -> {
+          metrics.recordRequest(
+              "storage.objects.insert", Duration.ofMillis(5), 200, RequestOutcome.SUCCESS);
+          return null;
+        });
+
+    assertNull(metrics.getServiceId());
+    assertFalse(
+        onlyPoint(ClientMetrics.OPERATION_DURATION)
+            .getAttributes()
+            .asMap()
+            .containsKey(ClientMetrics.SERVICE_ID));
+    assertFalse(
+        onlyPoint(ClientMetrics.REQUEST_DURATION)
+            .getAttributes()
+            .asMap()
+            .containsKey(ClientMetrics.SERVICE_ID));
   }
 
   @Test
-  void invalidOpenTelemetryServiceNameIsRecordedAsUnknown() {
-    System.setProperty(ClientMetrics.OTEL_SERVICE_NAME_PROPERTY, "has spaces in it");
+  void perCallServiceIdIsRecordedWhenTheClientSetsNone() {
+    ClientMetrics metrics = enabledBuilder().serviceId(null).build();
+
+    metrics.recordOperation(
+        "upload",
+        "billing",
+        () -> {
+          metrics.recordRequest(
+              "storage.objects.insert", Duration.ofMillis(5), 200, RequestOutcome.SUCCESS);
+          return null;
+        });
 
     assertEquals(
-        ClientMetrics.UNKNOWN_SERVICE_ID, enabledBuilder().serviceId(null).build().getServiceId());
-  }
-
-  @Test
-  void serviceIdIsUnknownWhenNothingIdentifiesTheCaller() {
-    assumeTrue(System.getenv(ClientMetrics.OTEL_SERVICE_NAME_ENV) == null);
-
+        "billing",
+        onlyPoint(ClientMetrics.OPERATION_DURATION).getAttributes().get(ClientMetrics.SERVICE_ID));
     assertEquals(
-        ClientMetrics.UNKNOWN_SERVICE_ID, enabledBuilder().serviceId(null).build().getServiceId());
+        "billing",
+        onlyPoint(ClientMetrics.REQUEST_DURATION).getAttributes().get(ClientMetrics.SERVICE_ID));
   }
 
   @Test
