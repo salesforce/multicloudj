@@ -39,7 +39,8 @@ public class AliIam extends AbstractIam {
 
   public AliIam(Builder builder) {
     super(builder);
-    this.ramClient = builder.ramClient;
+    this.ramClient =
+        builder.ramClient != null ? builder.ramClient : RamClientFactory.create(builder);
   }
 
   Client getRamClient() {

@@ -3,7 +3,7 @@ package com.salesforce.multicloudj.iam.ali;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,11 +21,16 @@ import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.iam.client.IamClient;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
+import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import com.salesforce.multicloudj.sts.model.CredentialsType;
+import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.util.ServiceLoader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -52,7 +57,7 @@ class AliIamTest {
       found |= provider instanceof AliIam;
     }
     assertTrue(found);
-    assertDoesNotThrow(() -> IamClient.builder("ali").build().close());
+    assertDoesNotThrow(() -> IamClient.builder("ali"));
   }
 
   @Test
@@ -64,8 +69,39 @@ class AliIamTest {
   }
 
   @Test
-  void noClientIsRetainedWhenNoneIsInjected() {
-    assertNull(new AliIam.Builder().build().getRamClient());
+  void clientIsConstructedWhenNoneIsInjected() {
+    assertNotNull(
+        new AliIam.Builder()
+            .withCredentialsOverrider(
+                new CredentialsOverrider.Builder(CredentialsType.SESSION)
+                    .withSessionCredentials(new StsCredentials("id", "secret", null))
+                    .build())
+            .build()
+            .getRamClient());
+  }
+
+  @Test
+  void injectedClientSuppressesConstructionAndCredentialValidation() {
+    Client client = mock(Client.class);
+    AliIam iam =
+        new AliIam.Builder()
+            .withRamClient(client)
+            .withEndpoint(URI.create("not-a-valid-endpoint"))
+            .withCredentialsOverrider(
+                new CredentialsOverrider.Builder(CredentialsType.ASSUME_ROLE).build())
+            .build();
+
+    assertSame(client, iam.getRamClient());
+  }
+
+  @Test
+  void unsupportedCredentialsFailBuildWhenNoClientIsInjected() {
+    AliIam.Builder builder =
+        new AliIam.Builder()
+            .withCredentialsOverrider(
+                new CredentialsOverrider.Builder(CredentialsType.ASSUME_ROLE).build());
+
+    assertThrows(UnSupportedOperationException.class, builder::build);
   }
 
   @Test
