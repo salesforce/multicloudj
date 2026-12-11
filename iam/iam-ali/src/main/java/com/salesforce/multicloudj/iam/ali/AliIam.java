@@ -1,12 +1,13 @@
 package com.salesforce.multicloudj.iam.ali;
 
 import com.aliyun.ram20150501.Client;
+import com.aliyun.tea.TeaException;
 import com.google.auto.service.AutoService;
 import com.salesforce.multicloudj.common.ali.AliConstants;
+import com.salesforce.multicloudj.common.ali.AliRetryClassifier;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
-import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
 import com.salesforce.multicloudj.iam.model.AttachInlinePolicyRequest;
 import com.salesforce.multicloudj.iam.model.CreateIdentityRequest;
@@ -15,11 +16,18 @@ import com.salesforce.multicloudj.iam.model.GetAttachedPoliciesRequest;
 import com.salesforce.multicloudj.iam.model.GetIdentityRequest;
 import com.salesforce.multicloudj.iam.model.GetInlinePolicyDetailsRequest;
 import com.salesforce.multicloudj.iam.model.RemovePolicyRequest;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.util.List;
 
 /** Alibaba Cloud implementation of identity and access management, backed by the RAM client. */
 @AutoService(AbstractIam.class)
 public class AliIam extends AbstractIam {
+
+  private static final int MAX_CAUSE_DEPTH = 8;
+
+  /** Throttling is transient whatever HTTP status the service attaches to it. */
+  private static final String THROTTLING_PREFIX = "Throttling";
 
   private final Client ramClient;
 
@@ -48,7 +56,32 @@ public class AliIam extends AbstractIam {
     if (t instanceof SubstrateSdkException) {
       return (SubstrateSdkException) t;
     }
-    return ExceptionHandler.build(UnknownException.class, t, null);
+    TeaException tea = ErrorCodeMapping.findTeaException(t);
+    Boolean retryableHint = null;
+    if (tea != null) {
+      retryableHint =
+          RamErrorCodes.startsWith(tea, THROTTLING_PREFIX)
+              ? Boolean.TRUE
+              : AliRetryClassifier.classifyByStatusCode(tea.getStatusCode());
+    } else if (hasTransportTimeout(t)) {
+      retryableHint = Boolean.TRUE;
+    }
+    return ExceptionHandler.build(ErrorCodeMapping.getException(t), t, retryableHint);
+  }
+
+  /**
+   * Connect and read timeouts are retryable. A failure without a RAM error code is already
+   * retryable by default, so this only makes the rule explicit.
+   */
+  private static boolean hasTransportTimeout(Throwable throwable) {
+    Throwable current = throwable;
+    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (current instanceof SocketTimeoutException || current instanceof ConnectException) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
   }
 
   /** The RAM client holds no closeable resources; HTTP connections are pooled process-wide. */
@@ -94,6 +127,11 @@ public class AliIam extends AbstractIam {
     return new UnSupportedOperationException(operation + " is not yet implemented");
   }
 
+  /**
+   * Builder for {@link AliIam}. A null credentials overrider, or one with a null credentials type,
+   * uses the ambient default credential chain; static session credentials are the only explicit
+   * credentials supported.
+   */
   public static class Builder extends AbstractIam.Builder<AliIam, Builder> {
     private Client ramClient;
 
