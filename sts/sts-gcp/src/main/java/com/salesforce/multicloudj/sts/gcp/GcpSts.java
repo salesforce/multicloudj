@@ -472,6 +472,10 @@ public class GcpSts extends AbstractSts {
     return new Builder();
   }
 
+  HttpTransportFactory getHttpTransportFactory() {
+    return httpTransportFactory;
+  }
+
   GoogleCredentials getCredentials() {
     if (googleCredentials != null) {
       googleCredentials = withoutLibraryRetries(googleCredentials);

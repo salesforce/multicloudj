@@ -276,8 +276,9 @@ public class StsClient {
     }
 
     /**
-     * Sets the OpenTelemetry instance metrics are recorded to. When not set, the globally
-     * registered instance is used.
+     * Sets the OpenTelemetry instance metrics are recorded to. When not set, metrics go to the
+     * globally registered instance once the application registers one; measurements taken
+     * before then are dropped, and building the client does not register a global.
      *
      * @param openTelemetry The OpenTelemetry instance.
      * @return This StsBuilder instance.
