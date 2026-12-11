@@ -8,6 +8,7 @@ import com.salesforce.multicloudj.common.ali.AliRetryClassifier;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
 import com.salesforce.multicloudj.iam.model.AttachInlinePolicyRequest;
 import com.salesforce.multicloudj.iam.model.CreateIdentityRequest;
@@ -19,6 +20,7 @@ import com.salesforce.multicloudj.iam.model.RemovePolicyRequest;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.util.List;
+import org.apache.commons.lang3.StringUtils;
 
 /** Alibaba Cloud implementation of identity and access management, backed by the RAM client. */
 @AutoService(AbstractIam.class)
@@ -30,17 +32,20 @@ public class AliIam extends AbstractIam {
   private static final String THROTTLING_PREFIX = "Throttling";
 
   private final Client ramClient;
+  private final RamGateway gateway;
 
   /** Constructor used by ServiceLoader; the instance is only good for {@link #builder()}. */
   public AliIam() {
     super(new Builder());
     this.ramClient = null;
+    this.gateway = null;
   }
 
   public AliIam(Builder builder) {
     super(builder);
     this.ramClient =
         builder.ramClient != null ? builder.ramClient : RamClientFactory.create(builder);
+    this.gateway = new RamGateway(ramClient);
   }
 
   Client getRamClient() {
@@ -116,12 +121,17 @@ public class AliIam extends AbstractIam {
 
   @Override
   protected void doDeleteIdentity(DeleteIdentityRequest request) {
-    throw notYetImplemented("deleteIdentity");
+    gateway.deleteRole(InputValidator.validateRoleName(request.getIdentityName()));
   }
 
   @Override
   protected String doGetIdentity(GetIdentityRequest request) {
-    throw notYetImplemented("getIdentity");
+    String roleName = InputValidator.validateRoleName(request.getIdentityName());
+    String arn = gateway.getRole(roleName).getArn();
+    if (StringUtils.isBlank(arn)) {
+      throw new UnknownException("RAM returned a role without an ARN");
+    }
+    return arn;
   }
 
   private static UnSupportedOperationException notYetImplemented(String operation) {

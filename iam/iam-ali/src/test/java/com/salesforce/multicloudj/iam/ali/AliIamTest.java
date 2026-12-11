@@ -9,11 +9,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.aliyun.ram20150501.Client;
+import com.aliyun.ram20150501.models.DeleteRoleRequest;
 import com.aliyun.ram20150501.models.GetRoleRequest;
+import com.aliyun.ram20150501.models.GetRoleResponse;
+import com.aliyun.ram20150501.models.GetRoleResponseBody;
+import com.aliyun.ram20150501.models.GetRoleResponseBody.GetRoleResponseBodyRole;
 import com.aliyun.tea.TeaException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
@@ -32,10 +38,13 @@ import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.util.ServiceLoader;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 class AliIamTest {
 
@@ -269,5 +278,100 @@ class AliIamTest {
       })
   void mapExceptionAuthCodesAreUnauthorized(String code) {
     assertEquals(UnAuthorizedException.class, newIam().mapException(tea(code, 403)).getClass());
+  }
+
+  static Stream<String> invalidRoleNames() {
+    return Stream.of(null, "", " ", "has space", "ünï", "a".repeat(65));
+  }
+
+  private static IamClient clientFor(Client ramClient) {
+    return new IamClient(new AliIam.Builder().withRamClient(ramClient).build()) {};
+  }
+
+  private static GetRoleResponse role(String arn) {
+    return new GetRoleResponse()
+        .setBody(new GetRoleResponseBody().setRole(new GetRoleResponseBodyRole().setArn(arn)));
+  }
+
+  @Test
+  void getIdentityReturnsTheRoleArn() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenReturn(role("acs:ram::1234567890:role/r"));
+
+    String arn = clientFor(ram).getIdentity("r", "1234567890", null);
+
+    assertEquals("acs:ram::1234567890:role/r", arn);
+
+    ArgumentCaptor<GetRoleRequest> captor = ArgumentCaptor.forClass(GetRoleRequest.class);
+    verify(ram).getRole(captor.capture());
+    assertEquals("r", captor.getValue().getRoleName());
+  }
+
+  @Test
+  void getIdentityOfMissingRoleMapsToNotFound() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenThrow(tea("EntityNotExist.Role", 404));
+
+    assertThrows(
+        ResourceNotFoundException.class, () -> clientFor(ram).getIdentity("r", "1234567890", null));
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidRoleNames")
+  void getIdentityRejectsInvalidRoleNamesBeforeAnyRamCall(String name) {
+    Client ram = mock(Client.class);
+
+    assertThrows(
+        InvalidArgumentException.class, () -> clientFor(ram).getIdentity(name, "1234567890", null));
+    verifyNoInteractions(ram);
+  }
+
+  @Test
+  void getIdentityFailsClosedWhenTheArnIsMissing() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenReturn(role(null)).thenReturn(role(" ")).thenReturn(null);
+
+    for (int i = 0; i < 3; i++) {
+      assertThrows(
+          UnknownException.class, () -> clientFor(ram).getIdentity("r", "1234567890", null));
+    }
+  }
+
+  @Test
+  void deleteIdentityIssuesOneDeleteRoleForTheRole() throws Exception {
+    Client ram = mock(Client.class);
+
+    clientFor(ram).deleteIdentity("r", "1234567890", null);
+
+    ArgumentCaptor<DeleteRoleRequest> captor = ArgumentCaptor.forClass(DeleteRoleRequest.class);
+    verify(ram).deleteRole(captor.capture());
+    assertEquals("r", captor.getValue().getRoleName());
+    verifyNoMoreInteractions(ram);
+  }
+
+  @Test
+  void deleteIdentityMapsMissingRoleAndRemainingPolicies() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.deleteRole(any()))
+        .thenThrow(tea("EntityNotExist.Role", 404))
+        .thenThrow(tea("DeleteConflict.Role.Policy", 409));
+
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        ResourceNotFoundException.class, () -> client.deleteIdentity("r", "1234567890", null));
+    assertThrows(
+        ResourceConflictException.class, () -> client.deleteIdentity("r", "1234567890", null));
+  }
+
+  @ParameterizedTest
+  @MethodSource("invalidRoleNames")
+  void deleteIdentityRejectsInvalidRoleNamesBeforeAnyRamCall(String name) {
+    Client ram = mock(Client.class);
+
+    assertThrows(
+        InvalidArgumentException.class,
+        () -> clientFor(ram).deleteIdentity(name, "1234567890", null));
+    verifyNoInteractions(ram);
   }
 }
