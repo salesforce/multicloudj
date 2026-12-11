@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -30,6 +31,7 @@ public class BearerTokenExchange {
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   private final CloseableHttpClient httpClient;
+  private final HttpRetryExecutor retryExecutor;
 
   /**
    * Creates a new BearerTokenExchange instance.
@@ -37,7 +39,18 @@ public class BearerTokenExchange {
    * @param httpClient the HTTP client to use for requests
    */
   public BearerTokenExchange(CloseableHttpClient httpClient) {
+    this(httpClient, null);
+  }
+
+  /**
+   * Creates a new BearerTokenExchange instance that retries token requests.
+   *
+   * @param httpClient the HTTP client to use for requests
+   * @param retryConfig the retry configuration (null for the HTTP client's default retry behavior)
+   */
+  public BearerTokenExchange(CloseableHttpClient httpClient, RetryConfig retryConfig) {
     this.httpClient = httpClient;
+    this.retryExecutor = new HttpRetryExecutor(retryConfig);
   }
 
   /**
@@ -49,8 +62,9 @@ public class BearerTokenExchange {
    * @param actions the actions to request (e.g., "pull", "push")
    * @return the bearer token for use in Authorization header
    * @throws InvalidArgumentException if challenge is not Bearer or realm is missing
-   * @throws UnAuthorizedException if token exchange fails with non-200 status
-   * @throws UnknownException if the request fails or response is invalid
+   * @throws UnAuthorizedException if the token endpoint responds with HTTP 401 or 403
+   * @throws UnknownException if the token endpoint responds with any other non-200 status, the
+   *     request fails, or the response is invalid
    */
   public String getBearerToken(
       AuthChallenge challenge, String identityToken, String repository, String... actions) {
@@ -74,12 +88,15 @@ public class BearerTokenExchange {
   }
 
   private String executeTokenRequest(HttpGet request) throws IOException {
-    try (CloseableHttpResponse response = httpClient.execute(request)) {
+    try (CloseableHttpResponse response = retryExecutor.execute(httpClient, request)) {
       int statusCode = response.getStatusLine().getStatusCode();
       if (statusCode != HttpStatus.SC_OK) {
         String errorBody = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
-        throw new UnAuthorizedException(
-            "Token exchange failed: HTTP " + statusCode + " - " + errorBody);
+        String message = "Token exchange failed: HTTP " + statusCode + " - " + errorBody;
+        if (statusCode == HttpStatus.SC_UNAUTHORIZED || statusCode == HttpStatus.SC_FORBIDDEN) {
+          throw new UnAuthorizedException(message);
+        }
+        throw new UnknownException(message);
       }
 
       String responseBody = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
