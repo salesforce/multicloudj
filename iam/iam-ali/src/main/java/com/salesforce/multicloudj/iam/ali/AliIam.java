@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.iam.ali;
 
 import com.aliyun.ram20150501.Client;
+import com.aliyun.ram20150501.models.GetRoleResponseBody.GetRoleResponseBodyRole;
 import com.aliyun.tea.TeaException;
 import com.google.auto.service.AutoService;
 import com.salesforce.multicloudj.common.ali.AliConstants;
@@ -12,6 +13,7 @@ import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
 import com.salesforce.multicloudj.iam.model.AttachInlinePolicyRequest;
 import com.salesforce.multicloudj.iam.model.CreateIdentityRequest;
+import com.salesforce.multicloudj.iam.model.CreateOptions;
 import com.salesforce.multicloudj.iam.model.DeleteIdentityRequest;
 import com.salesforce.multicloudj.iam.model.GetAttachedPoliciesRequest;
 import com.salesforce.multicloudj.iam.model.GetIdentityRequest;
@@ -30,6 +32,8 @@ public class AliIam extends AbstractIam {
 
   /** Throttling is transient whatever HTTP status the service attaches to it. */
   private static final String THROTTLING_PREFIX = "Throttling";
+
+  private static final String ROLE_ALREADY_EXISTS = "EntityAlreadyExists.Role";
 
   private final Client ramClient;
   private final RamGateway gateway;
@@ -94,9 +98,67 @@ public class AliIam extends AbstractIam {
   @Override
   public void close() {}
 
+  /**
+   * Creates the role, or reconciles it when it already exists. Reconciling replaces the trust
+   * policy of the existing role (and its description and maximum session duration when supplied),
+   * including a role this client did not create. Only the fields that differ are updated, and
+   * options the caller leaves unset never reset the existing role. {@code path} and {@code
+   * permissionBoundary} are ignored.
+   *
+   * <p>When the trust configuration lists no principals, the role trusts the account root of the
+   * tenant, so every identity in that account that is allowed {@code sts:AssumeRole} on it can
+   * assume the role. Blank principals are dropped by {@code TrustConfiguration} before they reach
+   * the provider.
+   */
   @Override
   protected String doCreateIdentity(CreateIdentityRequest request) {
-    throw notYetImplemented("createIdentity");
+    String roleName = InputValidator.validateRoleName(request.getIdentityName());
+    String trustDocument =
+        TrustPolicyBuilder.build(request.getTrustConfig(), request.getTenantId());
+    String description =
+        StringUtils.isNotBlank(request.getDescription()) ? request.getDescription() : null;
+    Long maxSessionDuration =
+        request
+            .getOptions()
+            .map(CreateOptions::getMaxSessionDuration)
+            .map(Integer::longValue)
+            .orElse(null);
+    try {
+      return requireArn(
+          gateway.createRole(roleName, trustDocument, description, maxSessionDuration).getArn());
+    } catch (RuntimeException e) {
+      if (!RamErrorCodes.is(e, ROLE_ALREADY_EXISTS)) {
+        throw e;
+      }
+      return reconcileExistingRole(roleName, trustDocument, description, maxSessionDuration);
+    }
+  }
+
+  private String reconcileExistingRole(
+      String roleName, String trustDocument, String description, Long maxSessionDuration) {
+    GetRoleResponseBodyRole existing = gateway.getRole(roleName);
+    String arn = requireArn(existing.getArn());
+    String newTrust =
+        TrustPolicyBuilder.sameDocument(existing.getAssumeRolePolicyDocument(), trustDocument)
+            ? null
+            : trustDocument;
+    Long newDuration =
+        maxSessionDuration != null && !maxSessionDuration.equals(existing.getMaxSessionDuration())
+            ? maxSessionDuration
+            : null;
+    String newDescription =
+        description != null && !description.equals(existing.getDescription()) ? description : null;
+    if (newTrust != null || newDuration != null || newDescription != null) {
+      gateway.updateRole(roleName, newTrust, newDuration, newDescription);
+    }
+    return arn;
+  }
+
+  private static String requireArn(String arn) {
+    if (StringUtils.isBlank(arn)) {
+      throw new UnknownException("RAM returned a role without an ARN");
+    }
+    return arn;
   }
 
   @Override
@@ -127,11 +189,7 @@ public class AliIam extends AbstractIam {
   @Override
   protected String doGetIdentity(GetIdentityRequest request) {
     String roleName = InputValidator.validateRoleName(request.getIdentityName());
-    String arn = gateway.getRole(roleName).getArn();
-    if (StringUtils.isBlank(arn)) {
-      throw new UnknownException("RAM returned a role without an ARN");
-    }
-    return arn;
+    return requireArn(gateway.getRole(roleName).getArn());
   }
 
   private static UnSupportedOperationException notYetImplemented(String operation) {

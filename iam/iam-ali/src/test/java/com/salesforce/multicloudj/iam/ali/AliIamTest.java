@@ -4,24 +4,33 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.aliyun.ram20150501.Client;
+import com.aliyun.ram20150501.models.CreateRoleRequest;
+import com.aliyun.ram20150501.models.CreateRoleResponse;
+import com.aliyun.ram20150501.models.CreateRoleResponseBody;
+import com.aliyun.ram20150501.models.CreateRoleResponseBody.CreateRoleResponseBodyRole;
 import com.aliyun.ram20150501.models.DeleteRoleRequest;
 import com.aliyun.ram20150501.models.GetRoleRequest;
 import com.aliyun.ram20150501.models.GetRoleResponse;
 import com.aliyun.ram20150501.models.GetRoleResponseBody;
 import com.aliyun.ram20150501.models.GetRoleResponseBody.GetRoleResponseBodyRole;
+import com.aliyun.ram20150501.models.UpdateRoleRequest;
 import com.aliyun.tea.TeaException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsException;
 import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
 import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
@@ -31,18 +40,24 @@ import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationExceptio
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.iam.client.IamClient;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
+import com.salesforce.multicloudj.iam.model.CreateOptions;
+import com.salesforce.multicloudj.iam.model.TrustConfiguration;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
@@ -373,5 +388,370 @@ class AliIamTest {
         InvalidArgumentException.class,
         () -> clientFor(ram).deleteIdentity(name, "1234567890", null));
     verifyNoInteractions(ram);
+  }
+
+  private static final String TENANT = "1234567890";
+  private static final String ROLE_ARN = "acs:ram::1234567890:role/r";
+
+  private static CreateRoleResponse created(String arn) {
+    return new CreateRoleResponse()
+        .setBody(
+            new CreateRoleResponseBody().setRole(new CreateRoleResponseBodyRole().setArn(arn)));
+  }
+
+  private static GetRoleResponse existingRole(String trust, String description, Long duration) {
+    return new GetRoleResponse()
+        .setBody(
+            new GetRoleResponseBody()
+                .setRole(
+                    new GetRoleResponseBodyRole()
+                        .setArn(ROLE_ARN)
+                        .setRoleName("r")
+                        .setAssumeRolePolicyDocument(trust)
+                        .setDescription(description)
+                        .setMaxSessionDuration(duration)));
+  }
+
+  private static String trustFor(String... principals) {
+    TrustConfiguration.Builder builder = TrustConfiguration.builder();
+    for (String principal : principals) {
+      builder.addTrustedPrincipal(principal);
+    }
+    return TrustPolicyBuilder.build(Optional.of(builder.build()), TENANT);
+  }
+
+  private static Client conflictingClient(GetRoleResponse existing) throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenThrow(tea("EntityAlreadyExists.Role", 409));
+    when(ram.getRole(any())).thenReturn(existing);
+    return ram;
+  }
+
+  private static String create(
+      IamClient client, String description, Optional<CreateOptions> options) {
+    return client.createIdentity("r", description, TENANT, null, Optional.empty(), options);
+  }
+
+  @Test
+  void createIdentitySendsRoleTrustDescriptionAndDurationAndReturnsTheArn() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenReturn(created(ROLE_ARN));
+    TrustConfiguration trust =
+        TrustConfiguration.builder().addTrustedPrincipal("111122223333").build();
+
+    String arn =
+        clientFor(ram)
+            .createIdentity(
+                "r",
+                "desc",
+                TENANT,
+                null,
+                Optional.of(trust),
+                Optional.of(CreateOptions.builder().maxSessionDuration(7200).build()));
+
+    assertEquals(ROLE_ARN, arn);
+    ArgumentCaptor<CreateRoleRequest> captor = ArgumentCaptor.forClass(CreateRoleRequest.class);
+    verify(ram).createRole(captor.capture());
+    CreateRoleRequest sent = captor.getValue();
+    assertEquals("r", sent.getRoleName());
+    assertEquals("desc", sent.getDescription());
+    assertEquals(7200L, sent.getMaxSessionDuration());
+    assertTrue(sent.getAssumeRolePolicyDocument().contains("acs:ram::111122223333:root"));
+    verify(ram, never()).getRole(any());
+    verify(ram, never()).updateRole(any());
+  }
+
+  @Test
+  void createIdentityWithoutTrustConfigTrustsTheTenantRoot() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenReturn(created(ROLE_ARN));
+
+    create(clientFor(ram), null, Optional.empty());
+
+    ArgumentCaptor<CreateRoleRequest> captor = ArgumentCaptor.forClass(CreateRoleRequest.class);
+    verify(ram).createRole(captor.capture());
+    assertTrue(
+        TrustPolicyBuilder.sameDocument(
+            trustFor(), captor.getValue().getAssumeRolePolicyDocument()));
+    String sentTrust = captor.getValue().getAssumeRolePolicyDocument();
+    assertTrue(sentTrust.contains("acs:ram::1234567890:root"));
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "  "})
+  void createIdentityDoesNotSendABlankDescription(String description) throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenReturn(created(ROLE_ARN));
+
+    create(clientFor(ram), description, Optional.empty());
+
+    ArgumentCaptor<CreateRoleRequest> captor = ArgumentCaptor.forClass(CreateRoleRequest.class);
+    verify(ram).createRole(captor.capture());
+    assertNull(captor.getValue().getDescription());
+    assertNull(captor.getValue().getMaxSessionDuration());
+  }
+
+  @Test
+  void createIdentityIgnoresPathAndPermissionBoundary() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenReturn(created(ROLE_ARN));
+
+    create(clientFor(ram), "d", Optional.empty());
+    create(
+        clientFor(ram),
+        "d",
+        Optional.of(CreateOptions.builder().path("/p/").permissionBoundary("boundary").build()));
+
+    ArgumentCaptor<CreateRoleRequest> captor = ArgumentCaptor.forClass(CreateRoleRequest.class);
+    verify(ram, times(2)).createRole(captor.capture());
+    assertEquals(captor.getAllValues().get(0).toMap(), captor.getAllValues().get(1).toMap());
+  }
+
+  @Test
+  void createIdentityFailsClosedWhenTheArnIsMissing() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenReturn(created(null)).thenReturn(created(" "));
+
+    for (int i = 0; i < 2; i++) {
+      assertThrows(
+          UnknownException.class, () -> create(clientFor(ram), null, Optional.empty()));
+    }
+  }
+
+  @Test
+  void createIdentityRejectsBadInputsBeforeAnyRamCall() throws Exception {
+    Client ram = mock(Client.class);
+    IamClient client = clientFor(ram);
+    TrustConfiguration wildcard = TrustConfiguration.builder().addTrustedPrincipal("*").build();
+    TrustConfiguration setOperator =
+        TrustConfiguration.builder()
+            .addCondition("ForAllValues:StringEquals", "sts:k", "v")
+            .build();
+    TrustConfiguration emptyKeys = TrustConfiguration.builder().build();
+    emptyKeys.getConditions().put("StringEquals", new HashMap<>());
+
+    for (TrustConfiguration bad : new TrustConfiguration[] {wildcard, setOperator, emptyKeys}) {
+      assertThrows(
+          InvalidArgumentException.class,
+          () -> client.createIdentity("r", null, TENANT, null, Optional.of(bad), Optional.empty()));
+    }
+    assertThrows(
+        InvalidArgumentException.class,
+        () ->
+            client.createIdentity(
+                "bad name", null, TENANT, null, Optional.empty(), Optional.empty()));
+    verifyNoInteractions(ram);
+  }
+
+  @Test
+  void duplicateRoleWithNothingDifferentMakesNoUpdate() throws Exception {
+    String trust = trustFor();
+    Client ram = conflictingClient(existingRole(trust, "d", 7200L));
+
+    String arn =
+        create(
+            clientFor(ram),
+            "d",
+            Optional.of(CreateOptions.builder().maxSessionDuration(7200).build()));
+
+    assertEquals(ROLE_ARN, arn);
+    verify(ram, never()).updateRole(any());
+  }
+
+  @Test
+  void ramStoredVariantsOfTheSameTrustDocumentCauseNoUpdate() throws Exception {
+    String stored =
+        "{\n  \"Statement\": [\n    {\n      \"Action\": \"sts:AssumeRole\",\n"
+            + "      \"Effect\": \"Allow\",\n      \"Principal\": {\n"
+            + "        \"RAM\": \"acs:ram::1234567890:root\",\n"
+            + "        \"Service\": \"ecs.aliyuncs.com\"\n      }\n    }\n  ],\n"
+            + "  \"Version\": \"1\"\n}";
+    Client ram = conflictingClient(existingRole(stored, null, null));
+    TrustConfiguration trust =
+        TrustConfiguration.builder()
+            .addTrustedPrincipals(List.of("ECS.ALIYUNCS.COM", TENANT))
+            .build();
+
+    clientFor(ram).createIdentity("r", null, TENANT, null, Optional.of(trust), Optional.empty());
+
+    verify(ram, never()).updateRole(any());
+  }
+
+  @Test
+  void uppercasePrefixPrincipalAgainstLowercaseStoredTrustCausesNoUpdate() throws Exception {
+    String stored = trustFor("acs:ram::1111122222:user/Alice");
+    Client ram = conflictingClient(existingRole(stored, null, null));
+    TrustConfiguration trust =
+        TrustConfiguration.builder()
+            .addTrustedPrincipal("ACS:RAM::1111122222:user/Alice")
+            .build();
+
+    clientFor(ram).createIdentity("r", null, TENANT, null, Optional.of(trust), Optional.empty());
+
+    verify(ram, never()).updateRole(any());
+  }
+
+  @Test
+  void uppercasePrefixPrincipalThatReallyDiffersStillUpdates() throws Exception {
+    String stored = trustFor("acs:ram::1111122222:user/Alice");
+    Client ram = conflictingClient(existingRole(stored, null, null));
+    TrustConfiguration trust =
+        TrustConfiguration.builder()
+            .addTrustedPrincipal("ACS:RAM::1111122222:user/alice")
+            .build();
+
+    clientFor(ram).createIdentity("r", null, TENANT, null, Optional.of(trust), Optional.empty());
+
+    UpdateRoleRequest sent = onlyUpdate(ram);
+    assertTrue(sent.getNewAssumeRolePolicyDocument().contains("acs:ram::1111122222:user/alice"));
+  }
+
+  @Test
+  void differingTrustAloneUpdatesOnlyTheTrust() throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor("999988887777"), "d", 3600L));
+
+    create(
+        clientFor(ram),
+        "d",
+        Optional.of(CreateOptions.builder().maxSessionDuration(3600).build()));
+
+    UpdateRoleRequest sent = onlyUpdate(ram);
+    assertEquals(trustFor(), sent.getNewAssumeRolePolicyDocument());
+    assertNull(sent.getNewDescription());
+    assertNull(sent.getNewMaxSessionDuration());
+  }
+
+  @Test
+  void differingDescriptionAloneUpdatesOnlyTheDescription() throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor(), "old", null));
+
+    create(clientFor(ram), "new", Optional.empty());
+
+    UpdateRoleRequest sent = onlyUpdate(ram);
+    assertEquals("new", sent.getNewDescription());
+    assertNull(sent.getNewAssumeRolePolicyDocument());
+    assertNull(sent.getNewMaxSessionDuration());
+  }
+
+  @Test
+  void differingDurationAloneUpdatesOnlyTheDuration() throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor(), "d", 3600L));
+
+    create(
+        clientFor(ram),
+        "d",
+        Optional.of(CreateOptions.builder().maxSessionDuration(7200).build()));
+
+    UpdateRoleRequest sent = onlyUpdate(ram);
+    assertEquals(7200L, sent.getNewMaxSessionDuration());
+    assertNull(sent.getNewAssumeRolePolicyDocument());
+    assertNull(sent.getNewDescription());
+  }
+
+  @Test
+  void severalDifferencesProduceOneUpdate() throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor("999988887777"), "old", 3600L));
+
+    create(
+        clientFor(ram),
+        "new",
+        Optional.of(CreateOptions.builder().maxSessionDuration(7200).build()));
+
+    UpdateRoleRequest sent = onlyUpdate(ram);
+    assertEquals("r", sent.getRoleName());
+    assertEquals(trustFor(), sent.getNewAssumeRolePolicyDocument());
+    assertEquals("new", sent.getNewDescription());
+    assertEquals(7200L, sent.getNewMaxSessionDuration());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "  "})
+  void unsetOrBlankCallerOptionsNeverResetAnExistingRole(String description) throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor(), "kept", 7200L));
+
+    create(clientFor(ram), description, Optional.empty());
+
+    verify(ram, never()).updateRole(any());
+  }
+
+  @Test
+  void upsertReturnsTheExistingRoleArn() throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor("999988887777"), null, null));
+
+    assertEquals(ROLE_ARN, create(clientFor(ram), null, Optional.empty()));
+  }
+
+  @Test
+  void otherAlreadyExistsCodesAreNotTheUpsertTrigger() throws Exception {
+    String[] codes = {"EntityAlreadyExists.Policy", "EntityAlreadyExists.Role.Policy"};
+    for (String code : codes) {
+      Client ram = mock(Client.class);
+      when(ram.createRole(any())).thenThrow(tea(code, 409));
+
+      assertThrows(
+          ResourceAlreadyExistsException.class,
+          () -> create(clientFor(ram), null, Optional.empty()));
+      verify(ram, never()).getRole(any());
+      verify(ram, never()).updateRole(any());
+    }
+  }
+
+  @Test
+  void nonConflictFailuresPropagateMappedWithoutAnUpsert() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any()))
+        .thenThrow(tea("LimitExceeded.Role", 409))
+        .thenThrow(tea("MalformedPolicyDocument", 400))
+        .thenThrow(tea("NoPermission", 403))
+        .thenThrow(new IllegalStateException("boom"));
+
+    IamClient client = clientFor(ram);
+    assertThrows(
+        ResourceExhaustedException.class, () -> create(client, null, Optional.empty()));
+    assertThrows(InvalidArgumentException.class, () -> create(client, null, Optional.empty()));
+    assertThrows(UnAuthorizedException.class, () -> create(client, null, Optional.empty()));
+    assertThrows(UnknownException.class, () -> create(client, null, Optional.empty()));
+    verify(ram, never()).getRole(any());
+  }
+
+  @Test
+  void roleVanishingBetweenCreateAndGetPropagatesAsNotFound() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenThrow(tea("EntityAlreadyExists.Role", 409));
+    when(ram.getRole(any())).thenThrow(tea("EntityNotExist.Role", 404));
+
+    assertThrows(
+        ResourceNotFoundException.class, () -> create(clientFor(ram), null, Optional.empty()));
+    verify(ram, never()).updateRole(any());
+    verify(ram, times(1)).createRole(any());
+  }
+
+  @Test
+  void updateFailurePropagatesMapped() throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor("999988887777"), null, null));
+    when(ram.updateRole(any())).thenThrow(tea("InvalidParameter.MaxSessionDuration", 400));
+
+    assertThrows(
+        InvalidArgumentException.class, () -> create(clientFor(ram), null, Optional.empty()));
+    verify(ram, times(1)).updateRole(any());
+  }
+
+  @Test
+  void upsertFailsClosedWhenTheExistingRoleHasNoArn() throws Exception {
+    Client ram = conflictingClient(existingRole(trustFor(), null, null));
+    when(ram.getRole(any()))
+        .thenReturn(
+            new GetRoleResponse()
+                .setBody(new GetRoleResponseBody().setRole(new GetRoleResponseBodyRole())));
+
+    assertThrows(UnknownException.class, () -> create(clientFor(ram), null, Optional.empty()));
+  }
+
+  private static UpdateRoleRequest onlyUpdate(Client ram) throws Exception {
+    ArgumentCaptor<UpdateRoleRequest> captor = ArgumentCaptor.forClass(UpdateRoleRequest.class);
+    verify(ram).updateRole(captor.capture());
+    return captor.getValue();
   }
 }
