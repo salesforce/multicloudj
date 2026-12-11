@@ -67,6 +67,12 @@ public class AliIam extends AbstractIam {
       return (SubstrateSdkException) t;
     }
     TeaException tea = ErrorCodeMapping.findTeaException(t);
+    if (tea == null || tea.getCode() == null) {
+      SubstrateSdkException inner = findSubstrateException(t);
+      if (inner != null) {
+        return inner;
+      }
+    }
     Boolean retryableHint = null;
     if (tea != null) {
       retryableHint =
@@ -77,6 +83,21 @@ public class AliIam extends AbstractIam {
       retryableHint = Boolean.TRUE;
     }
     return ExceptionHandler.build(ErrorCodeMapping.getException(t), t, retryableHint);
+  }
+
+  /**
+   * A failure thrown by a credentials supplier is already a MultiCloudJ exception and may arrive
+   * wrapped by the client, so one found in the cause chain is returned as is.
+   */
+  private static SubstrateSdkException findSubstrateException(Throwable throwable) {
+    Throwable current = throwable.getCause();
+    for (int depth = 1; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (current instanceof SubstrateSdkException substrate) {
+        return substrate;
+      }
+      current = current.getCause();
+    }
+    return null;
   }
 
   /**

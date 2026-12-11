@@ -5,18 +5,28 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.aliyun.credentials.Client;
+import com.aliyun.tea.TeaUnretryableException;
 import com.aliyun.teaopenapi.models.Config;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.net.URI;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -195,16 +205,118 @@ class RamClientFactoryTest {
     }
   }
 
-  @Test
-  void sessionCredentialsSupplierIsUnsupported() {
-    AliIam.Builder builder =
-        new AliIam.Builder()
-            .withCredentialsOverrider(
-                new CredentialsOverrider.Builder(CredentialsType.SESSION)
-                    .withSessionCredentialsSupplier(() -> STATIC_CREDENTIALS)
-                    .build());
+  private static AliIam.Builder supplierBuilder(Supplier<StsCredentials> supplier) {
+    CredentialsOverrider overrider = mock(CredentialsOverrider.class);
+    when(overrider.getType()).thenReturn(CredentialsType.SESSION);
+    when(overrider.getSessionCredentialsSupplier()).thenReturn(supplier);
+    return new AliIam.Builder().withCredentialsOverrider(overrider);
+  }
 
-    assertThrows(UnSupportedOperationException.class, () -> RamClientFactory.config(builder));
+  @Test
+  void sessionSupplierSetsASupplierBackedCredentialClientAndNoStaticKeys() {
+    Config config =
+        RamClientFactory.config(supplierBuilder(() -> new StsCredentials("k", "s", "t")));
+
+    assertNotNull(config.getCredential());
+    assertNull(config.getAccessKeyId());
+    assertNull(config.getAccessKeySecret());
+    assertNull(config.getSecurityToken());
+    assertNull(config.getType());
+  }
+
+  @Test
+  void supplierCredentialsAreNeverResolvedFromTheDefaultChain() {
+    AtomicInteger asked = new AtomicInteger();
+    Config config =
+        RamClientFactory.config(
+            supplierBuilder(
+                () -> {
+                  asked.incrementAndGet();
+                  throw new UnAuthorizedException("no credentials");
+                }));
+
+    assertEquals(0, asked.get());
+    assertThrows(UnAuthorizedException.class, () -> config.getCredential().getCredential());
+    assertEquals(1, asked.get());
+  }
+
+  @Test
+  void theConstructedClientResolvesTheSupplierOnEveryRequest() {
+    AtomicInteger resolutions = new AtomicInteger();
+    AliIam.Builder builder =
+        supplierBuilder(
+            () ->
+                new StsCredentials(
+                    "key" + resolutions.incrementAndGet(),
+                    "secret",
+                    "token",
+                    Instant.now().plusSeconds(3600)));
+
+    var client = RamClientFactory.create(builder);
+
+    assertEquals(0, resolutions.get());
+    assertEquals("key1", client._credential.getCredential().getAccessKeyId());
+    assertEquals("key2", client._credential.getCredential().getAccessKeyId());
+    assertEquals(2, resolutions.get());
+  }
+
+  private static final URI UNREACHABLE = URI.create("http://127.0.0.1:1");
+
+  private static Throwable callWithSupplier(Supplier<StsCredentials> supplier, AliIam[] mapper) {
+    AliIam.Builder builder = supplierBuilder(supplier).withEndpoint(UNREACHABLE);
+    var client = RamClientFactory.create(builder);
+    mapper[0] = new AliIam.Builder().withRamClient(client).build();
+    return assertThrows(Throwable.class, () -> new RamGateway(client).getRole("r"));
+  }
+
+  @Test
+  void aFailingSupplierSurfacesUnwrappedBeforeAnyRequestIsSent() {
+    AliIam[] iam = new AliIam[1];
+    UnAuthorizedException denied = new UnAuthorizedException("token service unavailable");
+    IllegalStateException broken = new IllegalStateException("supplier broke");
+
+    Throwable fromSubstrate =
+        callWithSupplier(
+            () -> {
+              throw denied;
+            },
+            iam);
+    assertSame(denied, fromSubstrate);
+    assertSame(denied, iam[0].mapException(fromSubstrate));
+
+    Throwable fromRuntime =
+        callWithSupplier(
+            () -> {
+              throw broken;
+            },
+            iam);
+    assertSame(broken, fromRuntime);
+    SubstrateSdkException mapped = iam[0].mapException(fromRuntime);
+    assertEquals(UnknownException.class, mapped.getClass());
+    assertSame(broken, mapped.getCause());
+  }
+
+  @Test
+  void blankSupplierCredentialsFailBeforeAnyRequestNamingTheField() {
+    AliIam[] iam = new AliIam[1];
+
+    Throwable failure = callWithSupplier(() -> new StsCredentials("key", "secret", " "), iam);
+
+    assertEquals(UnAuthorizedException.class, failure.getClass());
+    assertTrue(failure.getMessage().contains("security token"));
+    assertEquals(UnAuthorizedException.class, iam[0].mapException(failure).getClass());
+  }
+
+  @Test
+  void validSupplierCredentialsDoReachTheEndpoint() {
+    AliIam[] iam = new AliIam[1];
+
+    Throwable failure = callWithSupplier(() -> new StsCredentials("key", "secret", "token"), iam);
+
+    assertEquals(TeaUnretryableException.class, failure.getClass());
+    SubstrateSdkException mapped = iam[0].mapException(failure);
+    assertEquals(UnknownException.class, mapped.getClass());
+    assertTrue(mapped.isRetryable());
   }
 
   @ParameterizedTest

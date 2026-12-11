@@ -197,6 +197,50 @@ class AliIamTest {
   }
 
   @Test
+  void mapExceptionReturnsASubstrateExceptionFoundInTheCauseChain() {
+    UnAuthorizedException failure = new UnAuthorizedException("token service unavailable");
+
+    assertSame(failure, newIam().mapException(new RuntimeException(failure)));
+    assertSame(
+        failure, newIam().mapException(new RuntimeException(new IllegalStateException(failure))));
+    TeaException codeless = new TeaException();
+    codeless.setStatusCode(500);
+    codeless.initCause(failure);
+    assertSame(failure, newIam().mapException(codeless));
+  }
+
+  @Test
+  void mapExceptionPrefersACodedTeaExceptionOverADeeperSubstrateException() {
+    TeaException coded = tea("EntityNotExist.Role", 404);
+    coded.initCause(new UnAuthorizedException("unrelated"));
+
+    SubstrateSdkException mapped = newIam().mapException(new RuntimeException(coded));
+
+    assertEquals(ResourceNotFoundException.class, mapped.getClass());
+  }
+
+  @Test
+  void mapExceptionIgnoresASubstrateExceptionBeyondTheDepthBound() {
+    Throwable chain = new UnAuthorizedException("too deep");
+    for (int i = 0; i < 8; i++) {
+      chain = new RuntimeException(chain);
+    }
+
+    assertEquals(UnknownException.class, newIam().mapException(chain).getClass());
+  }
+
+  @Test
+  void mapExceptionKeepsThePlainRuntimeExceptionCauseWhenNoSubstrateExceptionExists() {
+    RuntimeException supplierFailure = new IllegalStateException("supplier broke");
+    RuntimeException wrapped = new RuntimeException(supplierFailure);
+
+    SubstrateSdkException mapped = newIam().mapException(wrapped);
+
+    assertEquals(UnknownException.class, mapped.getClass());
+    assertSame(wrapped, mapped.getCause());
+  }
+
+  @Test
   void mapExceptionPlainRuntimeExceptionIsUnknown() {
     RuntimeException original = new RuntimeException("boom");
     SubstrateSdkException mapped = newIam().mapException(original);

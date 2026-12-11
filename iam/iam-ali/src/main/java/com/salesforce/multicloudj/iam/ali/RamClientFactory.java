@@ -87,7 +87,9 @@ final class RamClientFactory {
           "credentials type " + overrider.getType() + " is not supported");
     }
     if (overrider.getSessionCredentialsSupplier() != null) {
-      throw new UnSupportedOperationException("a session credentials supplier is not supported");
+      config.setCredential(
+          SupplierCredentialsProvider.credentialClient(overrider.getSessionCredentialsSupplier()));
+      return;
     }
     StsCredentials credentials = overrider.getSessionCredentials();
     if (credentials == null
