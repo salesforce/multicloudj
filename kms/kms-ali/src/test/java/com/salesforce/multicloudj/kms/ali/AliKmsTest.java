@@ -816,4 +816,83 @@ class AliKmsTest {
     }
     verify(client, times(1)).enableKey(any());
   }
+
+  @Test
+  void unsetModeBacksOffExponentiallyFromTheDefaultDelay() throws Exception {
+    doThrow(teaError("InternalFailure", 503))
+        .doThrow(teaError("InternalFailure", 503))
+        .doThrow(teaError("InternalFailure", 503))
+        .doReturn(null)
+        .when(client)
+        .enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(4).build(), sleeps);
+
+    retrying.enableKey(KEY);
+
+    verify(client, times(4)).enableKey(any());
+    assertEquals(List.of(100L, 200L, 400L), sleeps);
+  }
+
+  @Test
+  void createKeyIsRetriedOnlyWhileThrottled() throws Exception {
+    TeaException serverError = teaError("InternalFailure", 503);
+    doThrow(teaError("Throttling.User", 400))
+        .doThrow(teaError("TooManyRequests", 429))
+        .doThrow(serverError)
+        .when(client)
+        .createKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(5).build(), sleeps);
+
+    assertSame(
+        serverError,
+        assertThrows(
+            TeaException.class,
+            () ->
+                retrying.createKey(
+                    com.salesforce.multicloudj.kms.model.CreateKeyRequest.builder().build())));
+
+    verify(client, times(3)).createKey(any());
+  }
+
+  @Test
+  void createKeyIsNotRetriedOnNetworkFailure() throws Exception {
+    doThrow(new TeaUnretryableException(new TeaRetryableException()))
+        .when(client)
+        .createKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(3).build(), sleeps);
+
+    assertThrows(
+        TeaUnretryableException.class,
+        () ->
+            retrying.createKey(
+                com.salesforce.multicloudj.kms.model.CreateKeyRequest.builder().build()));
+
+    verify(client, times(1)).createKey(any());
+    assertTrue(sleeps.isEmpty());
+  }
+
+  @Test
+  void createAliasIsRetriedOnlyWhileThrottled() throws Exception {
+    when(client.createKey(any())).thenReturn(createKeyResponse("Enabled"));
+    TeaException serverError = teaError("InternalFailure", 503);
+    doThrow(teaError("Throttling.User", 400)).doThrow(serverError).when(client).createAlias(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(5).build(), sleeps);
+
+    assertSame(
+        serverError,
+        assertThrows(
+            TeaException.class,
+            () ->
+                retrying.createKey(
+                    com.salesforce.multicloudj.kms.model.CreateKeyRequest.builder()
+                        .keyName("my-key")
+                        .build())));
+
+    verify(client, times(1)).createKey(any());
+    verify(client, times(2)).createAlias(any());
+  }
 }

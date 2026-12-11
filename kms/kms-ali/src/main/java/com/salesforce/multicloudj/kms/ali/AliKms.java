@@ -30,6 +30,7 @@ import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
+import com.salesforce.multicloudj.common.retries.RetryExecutor;
 import com.salesforce.multicloudj.kms.driver.AbstractKms;
 import com.salesforce.multicloudj.kms.model.ConditionAttribute;
 import com.salesforce.multicloudj.kms.model.CreateKeyRequest;
@@ -57,6 +58,7 @@ import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /** Alibaba Cloud implementation of key management, backed by the KMS OpenAPI client. */
 @AutoService(AbstractKms.class)
@@ -71,6 +73,7 @@ public class AliKms extends AbstractKms {
   private static final int DEFAULT_MAX_ATTEMPTS = 3;
   private static final double DEFAULT_MULTIPLIER = 2.0;
   private static final String THROTTLING_CODE_PREFIX = "Throttling";
+  private static final int HTTP_TOO_MANY_REQUESTS = 429;
 
   private final Client kmsClient;
   private final Sleeper sleeper;
@@ -140,13 +143,15 @@ public class AliKms extends AbstractKms {
     }
 
     CreateKeyResponseBodyKeyMetadata metadata =
-        invoke(() -> kmsClient.createKey(nativeRequest)).getBody().getKeyMetadata();
+        invoke(() -> kmsClient.createKey(nativeRequest), AliKms::isThrottled)
+            .getBody()
+            .getKeyMetadata();
     if (request.getKeyName() != null) {
       CreateAliasRequest aliasRequest =
           new CreateAliasRequest()
               .setAliasName(ALIAS_PREFIX + request.getKeyName())
               .setKeyId(metadata.getKeyId());
-      invoke(() -> kmsClient.createAlias(aliasRequest));
+      invoke(() -> kmsClient.createAlias(aliasRequest), AliKms::isThrottled);
     }
     return CreateKeyResponse.builder()
         .keyRef(keyRef(metadata.getKeyId(), metadata.getArn(), null))
@@ -336,17 +341,22 @@ public class AliKms extends AbstractKms {
     void sleep(long millis) throws InterruptedException;
   }
 
-  /**
-   * Runs a client call, retrying retryable failures as the {@link RetryConfig} allows. Without a
-   * RetryConfig the call is attempted once, because the KMS client does not retry by default. The
-   * last failure propagates unchanged once retries stop.
-   *
-   * <p>An unset maxAttempts means 3 attempts. An unset mode retries without a delay, and an unset
-   * EXPONENTIAL multiplier is 2.0. A retry is skipped when its delay would not end before
-   * totalTimeout, and an interrupt during the delay stops retrying with the interrupt flag
-   * restored.
-   */
   private <T> T invoke(KmsCall<T> call) {
+    return invoke(call, AliKms::isRetryable);
+  }
+
+  /**
+   * Runs a client call, retrying failures that {@code retryable} accepts as the {@link
+   * RetryConfig} allows. Without a RetryConfig the call is attempted once, because the KMS client
+   * does not retry by default. The last failure propagates unchanged once retries stop.
+   *
+   * <p>An unset maxAttempts means 3 attempts. An unset mode backs off exponentially from {@value
+   * RetryExecutor#DEFAULT_INITIAL_DELAY_MILLIS} ms, doubling up to {@value
+   * RetryExecutor#DEFAULT_MAX_DELAY_MILLIS} ms, and an unset EXPONENTIAL multiplier is 2.0. A retry
+   * is skipped when its delay would not end before totalTimeout, and an interrupt during the delay
+   * stops retrying with the interrupt flag restored.
+   */
+  private <T> T invoke(KmsCall<T> call, Predicate<Throwable> retryable) {
     if (retryConfig == null) {
       return invokeOnce(call);
     }
@@ -357,7 +367,7 @@ public class AliKms extends AbstractKms {
       try {
         return invokeOnce(call);
       } catch (RuntimeException e) {
-        if (attempt >= maxAttempts || !isRetryable(e)) {
+        if (attempt >= maxAttempts || !retryable.test(e)) {
           throw e;
         }
         long delayMillis = retryDelayMillis(retryConfig, attempt);
@@ -406,10 +416,28 @@ public class AliKms extends AbstractKms {
     if (tea instanceof TeaRetryableException) {
       return true;
     }
-    if (tea.getCode() != null && tea.getCode().startsWith(THROTTLING_CODE_PREFIX)) {
+    if (isThrottlingCode(tea)) {
       return true;
     }
     return Boolean.TRUE.equals(AliRetryClassifier.classifyByStatusCode(tea.getStatusCode()));
+  }
+
+  /**
+   * A failure is throttled when the error code reports throttling or the HTTP status is 429. KMS
+   * rejects a throttled request before processing it, so a non-idempotent call such as createKey
+   * or createAlias can be retried without creating a duplicate key or failing on an alias the
+   * first attempt already created. Other failures, such as a 5xx or a lost response, can follow a
+   * request that succeeded, so those calls are not retried on them.
+   */
+  static boolean isThrottled(Throwable t) {
+    TeaException tea = ErrorCodeMapping.findTeaException(t);
+    return tea != null
+        && (isThrottlingCode(tea)
+            || Integer.valueOf(HTTP_TOO_MANY_REQUESTS).equals(tea.getStatusCode()));
+  }
+
+  private static boolean isThrottlingCode(TeaException tea) {
+    return tea.getCode() != null && tea.getCode().startsWith(THROTTLING_CODE_PREFIX);
   }
 
   /** Returns the delay before the retry that follows the given failed attempt, counting from 1. */
@@ -420,11 +448,23 @@ public class AliKms extends AbstractKms {
     if (retryConfig.getMode() == RetryConfig.Mode.EXPONENTIAL) {
       double multiplier =
           retryConfig.getMultiplier() == 0.0 ? DEFAULT_MULTIPLIER : retryConfig.getMultiplier();
-      double delay =
-          retryConfig.getInitialDelayMillis() * Math.pow(multiplier, failedAttempt - 1);
-      return (long) Math.min(delay, retryConfig.getMaxDelayMillis());
+      return exponentialDelayMillis(
+          retryConfig.getInitialDelayMillis(),
+          multiplier,
+          retryConfig.getMaxDelayMillis(),
+          failedAttempt);
     }
-    return 0;
+    return exponentialDelayMillis(
+        RetryExecutor.DEFAULT_INITIAL_DELAY_MILLIS,
+        RetryExecutor.DEFAULT_MULTIPLIER,
+        RetryExecutor.DEFAULT_MAX_DELAY_MILLIS,
+        failedAttempt);
+  }
+
+  private static long exponentialDelayMillis(
+      long initialDelayMillis, double multiplier, long maxDelayMillis, int failedAttempt) {
+    double delay = initialDelayMillis * Math.pow(multiplier, failedAttempt - 1);
+    return (long) Math.min(delay, maxDelayMillis);
   }
 
   /** Carries a checked exception thrown by the KMS client. */
