@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.kms.ali;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -699,6 +700,29 @@ class AliKmsTest {
   }
 
   @Test
+  void failuresWithoutStatusCodeAreAttemptedOnceAndMapped() throws Exception {
+    TeaException noStatus = new TeaException();
+    noStatus.setCode("InvalidCredentials");
+    doThrow(noStatus).when(client).enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(
+            RetryConfig.builder()
+                .mode(RetryConfig.Mode.FIXED)
+                .maxAttempts(3)
+                .fixedDelayMillis(10)
+                .build(),
+            sleeps);
+
+    TeaException thrown = assertThrows(TeaException.class, () -> retrying.enableKey(KEY));
+
+    assertSame(noStatus, thrown);
+    verify(client, times(1)).enableKey(any());
+    assertTrue(sleeps.isEmpty());
+    assertNotNull(retrying.mapException(thrown));
+  }
+
+  @Test
   void throttlingAndNetworkFailuresAreRetried() throws Exception {
     doThrow(teaError("Throttling.User", 400))
         .doThrow(new TeaUnretryableException(new TeaRetryableException()))
@@ -718,6 +742,7 @@ class AliKmsTest {
     retrying.enableKey(KEY);
 
     verify(client, times(3)).enableKey(any());
+    assertEquals(List.of(10L, 10L), sleeps);
   }
 
   @Test
