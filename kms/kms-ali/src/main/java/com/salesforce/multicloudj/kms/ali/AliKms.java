@@ -27,6 +27,7 @@ import com.salesforce.multicloudj.common.ali.AliConstants;
 import com.salesforce.multicloudj.common.ali.AliRetryClassifier;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
@@ -70,10 +71,6 @@ public class AliKms extends AbstractKms {
   private static final String ORIGIN_KMS = "Aliyun_KMS";
   private static final String ORIGIN_EXTERNAL = "EXTERNAL";
   private static final int MAX_TIMEOUT_MILLIS = Integer.MAX_VALUE;
-  private static final int DEFAULT_MAX_ATTEMPTS = 3;
-  private static final double DEFAULT_MULTIPLIER = 2.0;
-  private static final String THROTTLING_CODE_PREFIX = "Throttling";
-  private static final int HTTP_TOO_MANY_REQUESTS = 429;
 
   private final Client kmsClient;
   private final Sleeper sleeper;
@@ -350,18 +347,22 @@ public class AliKms extends AbstractKms {
    * RetryConfig} allows. Without a RetryConfig the call is attempted once, because the KMS client
    * does not retry by default. The last failure propagates unchanged once retries stop.
    *
-   * <p>An unset maxAttempts means 3 attempts. An unset mode backs off exponentially from {@value
-   * RetryExecutor#DEFAULT_INITIAL_DELAY_MILLIS} ms, doubling up to {@value
-   * RetryExecutor#DEFAULT_MAX_DELAY_MILLIS} ms, and an unset EXPONENTIAL multiplier is 2.0. A retry
-   * is skipped when its delay would not end before totalTimeout, and an interrupt during the delay
-   * stops retrying with the interrupt flag restored.
+   * <p>An unset maxAttempts means {@value RetryExecutor#DEFAULT_MAX_ATTEMPTS} attempts. An unset
+   * mode backs off exponentially from {@value RetryExecutor#DEFAULT_INITIAL_DELAY_MILLIS} ms,
+   * multiplying by {@value RetryExecutor#DEFAULT_MULTIPLIER} up to {@value
+   * RetryExecutor#DEFAULT_MAX_DELAY_MILLIS} ms, and an unset EXPONENTIAL multiplier is also
+   * {@value RetryExecutor#DEFAULT_MULTIPLIER}. A retry is skipped when its delay would not end
+   * before totalTimeout, and an interrupt during the delay stops retrying with the interrupt flag
+   * restored.
    */
   private <T> T invoke(KmsCall<T> call, Predicate<Throwable> retryable) {
     if (retryConfig == null) {
       return invokeOnce(call);
     }
     int maxAttempts =
-        retryConfig.getMaxAttempts() != null ? retryConfig.getMaxAttempts() : DEFAULT_MAX_ATTEMPTS;
+        retryConfig.getMaxAttempts() != null
+            ? retryConfig.getMaxAttempts()
+            : RetryExecutor.DEFAULT_MAX_ATTEMPTS;
     long startNanos = nanoClock.getAsLong();
     for (int attempt = 1; ; attempt++) {
       try {
@@ -433,11 +434,13 @@ public class AliKms extends AbstractKms {
     TeaException tea = ErrorCodeMapping.findTeaException(t);
     return tea != null
         && (isThrottlingCode(tea)
-            || Integer.valueOf(HTTP_TOO_MANY_REQUESTS).equals(tea.getStatusCode()));
+            || Integer.valueOf(AliRetryClassifier.HTTP_TOO_MANY_REQUESTS)
+                .equals(tea.getStatusCode()));
   }
 
+  /** The error code reports throttling when {@link ErrorCodeMapping} maps it to exhaustion. */
   private static boolean isThrottlingCode(TeaException tea) {
-    return tea.getCode() != null && tea.getCode().startsWith(THROTTLING_CODE_PREFIX);
+    return ErrorCodeMapping.getException(tea) == ResourceExhaustedException.class;
   }
 
   /** Returns the delay before the retry that follows the given failed attempt, counting from 1. */
@@ -447,7 +450,9 @@ public class AliKms extends AbstractKms {
     }
     if (retryConfig.getMode() == RetryConfig.Mode.EXPONENTIAL) {
       double multiplier =
-          retryConfig.getMultiplier() == 0.0 ? DEFAULT_MULTIPLIER : retryConfig.getMultiplier();
+          retryConfig.getMultiplier() == 0.0
+              ? RetryExecutor.DEFAULT_MULTIPLIER
+              : retryConfig.getMultiplier();
       return exponentialDelayMillis(
           retryConfig.getInitialDelayMillis(),
           multiplier,
