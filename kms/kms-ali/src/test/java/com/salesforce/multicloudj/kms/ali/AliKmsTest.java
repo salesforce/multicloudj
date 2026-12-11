@@ -70,6 +70,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongUnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -641,11 +642,17 @@ class AliKmsTest {
   }
 
   private AliKms retryingKms(RetryConfig retryConfig, List<Long> sleeps) {
+    return retryingKms(retryConfig, sleeps, LongUnaryOperator.identity());
+  }
+
+  private AliKms retryingKms(
+      RetryConfig retryConfig, List<Long> sleeps, LongUnaryOperator jitter) {
     return new AliKms.Builder()
         .withRegion(REGION)
         .withKmsClient(client)
         .withRetryConfig(retryConfig)
         .withSleeper(sleeps::add)
+        .withJitter(jitter)
         .build();
   }
 
@@ -789,6 +796,37 @@ class AliKmsTest {
   }
 
   @Test
+  void retriesStopWhenADelayOverrunsTotalTimeout() throws Exception {
+    TeaException failure = teaError("InternalFailure", 503);
+    doThrow(failure).doReturn(null).when(client).enableKey(any());
+    long[] nowNanos = {0};
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        new AliKms.Builder()
+            .withRegion(REGION)
+            .withKmsClient(client)
+            .withRetryConfig(
+                RetryConfig.builder()
+                    .mode(RetryConfig.Mode.FIXED)
+                    .maxAttempts(3)
+                    .fixedDelayMillis(50)
+                    .totalTimeout(200L)
+                    .build())
+            .withNanoClock(() -> nowNanos[0])
+            .withSleeper(
+                millis -> {
+                  sleeps.add(millis);
+                  nowNanos[0] += (millis + 500) * 1_000_000;
+                })
+            .build();
+
+    assertSame(failure, assertThrows(TeaException.class, () -> retrying.enableKey(KEY)));
+
+    verify(client, times(1)).enableKey(any());
+    assertEquals(List.of(50L), sleeps);
+  }
+
+  @Test
   void interruptDuringRetryDelayStopsRetrying() throws Exception {
     TeaException failure = teaError("InternalFailure", 503);
     doThrow(failure).when(client).enableKey(any());
@@ -832,6 +870,41 @@ class AliKmsTest {
 
     verify(client, times(4)).enableKey(any());
     assertEquals(List.of(100L, 200L, 400L), sleeps);
+  }
+
+  @Test
+  void jitterAppliesToExponentialDelays() throws Exception {
+    doThrow(teaError("InternalFailure", 503))
+        .doThrow(teaError("InternalFailure", 503))
+        .doReturn(null)
+        .when(client)
+        .enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(RetryConfig.builder().maxAttempts(3).build(), sleeps, delay -> delay / 2);
+
+    retrying.enableKey(KEY);
+
+    assertEquals(List.of(50L, 100L), sleeps);
+  }
+
+  @Test
+  void jitterDoesNotApplyToFixedDelays() throws Exception {
+    doThrow(teaError("InternalFailure", 503)).doReturn(null).when(client).enableKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying =
+        retryingKms(
+            RetryConfig.builder()
+                .mode(RetryConfig.Mode.FIXED)
+                .maxAttempts(2)
+                .fixedDelayMillis(50)
+                .build(),
+            sleeps,
+            delay -> delay / 2);
+
+    retrying.enableKey(KEY);
+
+    assertEquals(List.of(50L), sleeps);
   }
 
   @Test

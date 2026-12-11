@@ -59,6 +59,7 @@ import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 
 /** Alibaba Cloud implementation of key management, backed by the KMS OpenAPI client. */
@@ -75,6 +76,7 @@ public class AliKms extends AbstractKms {
   private final Client kmsClient;
   private final Sleeper sleeper;
   private final LongSupplier nanoClock;
+  private final LongUnaryOperator jitter;
 
   /** Constructor used by ServiceLoader; the instance is only good for {@link #builder()}. */
   public AliKms() {
@@ -82,6 +84,7 @@ public class AliKms extends AbstractKms {
     this.kmsClient = null;
     this.sleeper = Thread::sleep;
     this.nanoClock = System::nanoTime;
+    this.jitter = RetryExecutor::equalJitter;
   }
 
   public AliKms(Builder builder) {
@@ -89,6 +92,7 @@ public class AliKms extends AbstractKms {
     this.kmsClient = builder.kmsClient != null ? builder.kmsClient : createClient(builder);
     this.sleeper = builder.sleeper;
     this.nanoClock = builder.nanoClock;
+    this.jitter = builder.jitter;
   }
 
   @Override
@@ -351,8 +355,10 @@ public class AliKms extends AbstractKms {
    * mode backs off exponentially from {@value RetryExecutor#DEFAULT_INITIAL_DELAY_MILLIS} ms,
    * multiplying by {@value RetryExecutor#DEFAULT_MULTIPLIER} up to {@value
    * RetryExecutor#DEFAULT_MAX_DELAY_MILLIS} ms, and an unset EXPONENTIAL multiplier is also
-   * {@value RetryExecutor#DEFAULT_MULTIPLIER}. A retry is skipped when its delay would not end
-   * before totalTimeout, and an interrupt during the delay stops retrying with the interrupt flag
+   * {@value RetryExecutor#DEFAULT_MULTIPLIER}. Exponential delays get equal jitter so that clients
+   * throttled together do not retry in lockstep; fixed delays are used as configured. A retry is
+   * skipped when its delay would not end before totalTimeout or when totalTimeout has passed by the
+   * time the delay ends, and an interrupt during the delay stops retrying with the interrupt flag
    * restored.
    */
   private <T> T invoke(KmsCall<T> call, Predicate<Throwable> retryable) {
@@ -372,6 +378,9 @@ public class AliKms extends AbstractKms {
           throw e;
         }
         long delayMillis = retryDelayMillis(retryConfig, attempt);
+        if (retryConfig.getMode() != RetryConfig.Mode.FIXED) {
+          delayMillis = jitter.applyAsLong(delayMillis);
+        }
         if (retryConfig.getTotalTimeout() != null) {
           long elapsedMillis = (nanoClock.getAsLong() - startNanos) / 1_000_000;
           if (delayMillis >= retryConfig.getTotalTimeout() - elapsedMillis) {
@@ -384,8 +393,18 @@ public class AliKms extends AbstractKms {
           Thread.currentThread().interrupt();
           throw e;
         }
+        if (totalTimeoutReached(startNanos)) {
+          throw e;
+        }
       }
     }
+  }
+
+  /** A pause can overrun its delay, so the budget is checked again before the next attempt. */
+  private boolean totalTimeoutReached(long startNanos) {
+    Long totalTimeout = retryConfig.getTotalTimeout();
+    return totalTimeout != null
+        && (nanoClock.getAsLong() - startNanos) / 1_000_000 >= totalTimeout;
   }
 
   /**
@@ -546,6 +565,7 @@ public class AliKms extends AbstractKms {
     private Client kmsClient;
     private Sleeper sleeper = Thread::sleep;
     private LongSupplier nanoClock = System::nanoTime;
+    private LongUnaryOperator jitter = RetryExecutor::equalJitter;
 
     public Builder() {
       providerId(AliConstants.PROVIDER_ID);
@@ -571,6 +591,11 @@ public class AliKms extends AbstractKms {
 
     Builder withNanoClock(LongSupplier nanoClock) {
       this.nanoClock = nanoClock;
+      return this;
+    }
+
+    Builder withJitter(LongUnaryOperator jitter) {
+      this.jitter = jitter;
       return this;
     }
 
