@@ -768,7 +768,7 @@ class AliKmsTest {
   @Test
   void retriesStopWhenTheNextDelayWouldExceedTotalTimeout() throws Exception {
     doThrow(teaError("InternalFailure", 503)).when(client).enableKey(any());
-    long[] nowNanos = {0};
+    long[] nowMillis = {0};
     List<Long> sleeps = new ArrayList<>();
     AliKms retrying =
         new AliKms.Builder()
@@ -781,11 +781,11 @@ class AliKmsTest {
                     .fixedDelayMillis(100)
                     .totalTimeout(250L)
                     .build())
-            .withNanoClock(() -> nowNanos[0])
+            .withClockMillis(() -> nowMillis[0])
             .withSleeper(
                 millis -> {
                   sleeps.add(millis);
-                  nowNanos[0] += millis * 1_000_000;
+                  nowMillis[0] += millis;
                 })
             .build();
 
@@ -799,7 +799,7 @@ class AliKmsTest {
   void retriesStopWhenADelayOverrunsTotalTimeout() throws Exception {
     TeaException failure = teaError("InternalFailure", 503);
     doThrow(failure).doReturn(null).when(client).enableKey(any());
-    long[] nowNanos = {0};
+    long[] nowMillis = {0};
     List<Long> sleeps = new ArrayList<>();
     AliKms retrying =
         new AliKms.Builder()
@@ -812,11 +812,11 @@ class AliKmsTest {
                     .fixedDelayMillis(50)
                     .totalTimeout(200L)
                     .build())
-            .withNanoClock(() -> nowNanos[0])
+            .withClockMillis(() -> nowMillis[0])
             .withSleeper(
                 millis -> {
                   sleeps.add(millis);
-                  nowNanos[0] += (millis + 500) * 1_000_000;
+                  nowMillis[0] += millis + 500;
                 })
             .build();
 

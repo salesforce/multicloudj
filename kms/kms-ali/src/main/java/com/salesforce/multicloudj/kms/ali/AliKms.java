@@ -53,6 +53,7 @@ import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Base64;
@@ -74,25 +75,21 @@ public class AliKms extends AbstractKms {
   private static final int MAX_TIMEOUT_MILLIS = Integer.MAX_VALUE;
 
   private final Client kmsClient;
-  private final Sleeper sleeper;
-  private final LongSupplier nanoClock;
-  private final LongUnaryOperator jitter;
+  private final RetryExecutor retryExecutor;
 
   /** Constructor used by ServiceLoader; the instance is only good for {@link #builder()}. */
   public AliKms() {
     super(new Builder());
     this.kmsClient = null;
-    this.sleeper = Thread::sleep;
-    this.nanoClock = System::nanoTime;
-    this.jitter = RetryExecutor::equalJitter;
+    this.retryExecutor = new RetryExecutor(null);
   }
 
   public AliKms(Builder builder) {
     super(builder);
     this.kmsClient = builder.kmsClient != null ? builder.kmsClient : createClient(builder);
-    this.sleeper = builder.sleeper;
-    this.nanoClock = builder.nanoClock;
-    this.jitter = builder.jitter;
+    this.retryExecutor =
+        new RetryExecutor(
+            builder.getRetryConfig(), builder.sleeper, builder.clockMillis, builder.jitter);
   }
 
   @Override
@@ -336,75 +333,52 @@ public class AliKms extends AbstractKms {
     T call() throws Exception;
   }
 
-  /** Pauses between retry attempts. */
-  @FunctionalInterface
-  interface Sleeper {
-    void sleep(long millis) throws InterruptedException;
-  }
-
   private <T> T invoke(KmsCall<T> call) {
     return invoke(call, AliKms::isRetryable);
   }
 
   /**
-   * Runs a client call, retrying failures that {@code retryable} accepts as the {@link
-   * RetryConfig} allows. Without a RetryConfig the call is attempted once, because the KMS client
-   * does not retry by default. The last failure propagates unchanged once retries stop.
+   * Runs a client call through the {@link RetryExecutor}, retrying failures that {@code retryable}
+   * accepts with the attempts, backoff, equal jitter on exponential delays, and totalTimeout of
+   * the {@link RetryConfig}. Without a RetryConfig the call is attempted once, because the KMS
+   * client does not retry by default.
    *
-   * <p>An unset maxAttempts means {@value RetryExecutor#DEFAULT_MAX_ATTEMPTS} attempts. An unset
-   * mode backs off exponentially from {@value RetryExecutor#DEFAULT_INITIAL_DELAY_MILLIS} ms,
-   * multiplying by {@value RetryExecutor#DEFAULT_MULTIPLIER} up to {@value
-   * RetryExecutor#DEFAULT_MAX_DELAY_MILLIS} ms, and an unset EXPONENTIAL multiplier is also
-   * {@value RetryExecutor#DEFAULT_MULTIPLIER}. Exponential delays get equal jitter so that clients
-   * throttled together do not retry in lockstep; fixed delays are used as configured. A retry is
-   * skipped when its delay would not end before totalTimeout or when totalTimeout has passed by the
-   * time the delay ends, and an interrupt during the delay stops retrying with the interrupt flag
-   * restored.
+   * <p>Once retries stop, the last failure propagates unchanged, including when an interrupt ends
+   * the wait for a retry; the executor restores the interrupt flag in that case.
    */
   private <T> T invoke(KmsCall<T> call, Predicate<Throwable> retryable) {
-    if (retryConfig == null) {
-      return invokeOnce(call);
-    }
-    int maxAttempts =
-        retryConfig.getMaxAttempts() != null
-            ? retryConfig.getMaxAttempts()
-            : RetryExecutor.DEFAULT_MAX_ATTEMPTS;
-    long startNanos = nanoClock.getAsLong();
-    for (int attempt = 1; ; attempt++) {
-      try {
-        return invokeOnce(call);
-      } catch (RuntimeException e) {
-        if (attempt >= maxAttempts || !retryable.test(e)) {
-          throw e;
-        }
-        long delayMillis = retryDelayMillis(retryConfig, attempt);
-        if (retryConfig.getMode() != RetryConfig.Mode.FIXED) {
-          delayMillis = jitter.applyAsLong(delayMillis);
-        }
-        if (retryConfig.getTotalTimeout() != null) {
-          long elapsedMillis = (nanoClock.getAsLong() - startNanos) / 1_000_000;
-          if (delayMillis >= retryConfig.getTotalTimeout() - elapsedMillis) {
-            throw e;
-          }
-        }
-        try {
-          sleeper.sleep(delayMillis);
-        } catch (InterruptedException interrupted) {
-          Thread.currentThread().interrupt();
-          throw e;
-        }
-        if (totalTimeoutReached(startNanos)) {
-          throw e;
-        }
+    try {
+      return retryExecutor.execute(
+          () -> {
+            try {
+              return invokeOnce(call);
+            } catch (RuntimeException e) {
+              throw new KmsFailure(e);
+            }
+          },
+          error -> error instanceof KmsFailure && retryable.test(error.getCause()));
+    } catch (KmsFailure e) {
+      throw e.failure;
+    } catch (IOException e) {
+      // The executor reports an interrupted wait with the last failure as the cause.
+      if (e.getCause() instanceof KmsFailure) {
+        throw ((KmsFailure) e.getCause()).failure;
       }
+      throw new KmsCallException(e);
     }
   }
 
-  /** A pause can overrun its delay, so the budget is checked again before the next attempt. */
-  private boolean totalTimeoutReached(long startNanos) {
-    Long totalTimeout = retryConfig.getTotalTimeout();
-    return totalTimeout != null
-        && (nanoClock.getAsLong() - startNanos) / 1_000_000 >= totalTimeout;
+  /**
+   * Carries a client failure through {@link RetryExecutor}, which only retries {@link
+   * IOException}; {@link #invoke} unwraps it before the failure reaches {@link #mapException}.
+   */
+  private static final class KmsFailure extends IOException {
+    private final RuntimeException failure;
+
+    KmsFailure(RuntimeException failure) {
+      super(failure);
+      this.failure = failure;
+    }
   }
 
   /**
@@ -460,35 +434,6 @@ public class AliKms extends AbstractKms {
   /** The error code reports throttling when {@link ErrorCodeMapping} maps it to exhaustion. */
   private static boolean isThrottlingCode(TeaException tea) {
     return ErrorCodeMapping.getException(tea) == ResourceExhaustedException.class;
-  }
-
-  /** Returns the delay before the retry that follows the given failed attempt, counting from 1. */
-  static long retryDelayMillis(RetryConfig retryConfig, int failedAttempt) {
-    if (retryConfig.getMode() == RetryConfig.Mode.FIXED) {
-      return retryConfig.getFixedDelayMillis();
-    }
-    if (retryConfig.getMode() == RetryConfig.Mode.EXPONENTIAL) {
-      double multiplier =
-          retryConfig.getMultiplier() == 0.0
-              ? RetryExecutor.DEFAULT_MULTIPLIER
-              : retryConfig.getMultiplier();
-      return exponentialDelayMillis(
-          retryConfig.getInitialDelayMillis(),
-          multiplier,
-          retryConfig.getMaxDelayMillis(),
-          failedAttempt);
-    }
-    return exponentialDelayMillis(
-        RetryExecutor.DEFAULT_INITIAL_DELAY_MILLIS,
-        RetryExecutor.DEFAULT_MULTIPLIER,
-        RetryExecutor.DEFAULT_MAX_DELAY_MILLIS,
-        failedAttempt);
-  }
-
-  private static long exponentialDelayMillis(
-      long initialDelayMillis, double multiplier, long maxDelayMillis, int failedAttempt) {
-    double delay = initialDelayMillis * Math.pow(multiplier, failedAttempt - 1);
-    return (long) Math.min(delay, maxDelayMillis);
   }
 
   /** Carries a checked exception thrown by the KMS client. */
@@ -563,8 +508,8 @@ public class AliKms extends AbstractKms {
 
   public static class Builder extends AbstractKms.Builder<AliKms, Builder> {
     private Client kmsClient;
-    private Sleeper sleeper = Thread::sleep;
-    private LongSupplier nanoClock = System::nanoTime;
+    private RetryExecutor.Sleeper sleeper = Thread::sleep;
+    private LongSupplier clockMillis = () -> System.nanoTime() / 1_000_000L;
     private LongUnaryOperator jitter = RetryExecutor::equalJitter;
 
     public Builder() {
@@ -584,13 +529,13 @@ public class AliKms extends AbstractKms {
       return this;
     }
 
-    Builder withSleeper(Sleeper sleeper) {
+    Builder withSleeper(RetryExecutor.Sleeper sleeper) {
       this.sleeper = sleeper;
       return this;
     }
 
-    Builder withNanoClock(LongSupplier nanoClock) {
-      this.nanoClock = nanoClock;
+    Builder withClockMillis(LongSupplier clockMillis) {
+      this.clockMillis = clockMillis;
       return this;
     }
 
