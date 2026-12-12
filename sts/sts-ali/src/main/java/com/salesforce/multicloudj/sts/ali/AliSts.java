@@ -93,7 +93,8 @@ public class AliSts extends AbstractSts {
     // every request with MissingAccessKeyId. DefaultCredentialsProvider resolves — and refreshes —
     // per request across system properties, env vars (long-term AK/SK), OIDC/RRSA (re-reads the
     // token file), profile file, and ECS instance RAM role.
-    this.stsClient = new DefaultAcsClient(clientProfile, buildCredentialsProvider());
+    IAcsClient client = new DefaultAcsClient(clientProfile, buildCredentialsProvider());
+    this.stsClient = metrics.isEnabled() ? new AliRequestMetricsAcsClient(client, metrics) : client;
     this.retryPolicy = retryConfig != null ? toRetryPolicy(retryConfig) : null;
     this.attemptTimeoutMillis = toAttemptTimeoutMillis(retryConfig);
   }

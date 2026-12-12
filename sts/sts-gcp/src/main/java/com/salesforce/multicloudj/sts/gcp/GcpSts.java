@@ -37,6 +37,7 @@ import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.GcpConstants;
+import com.salesforce.multicloudj.common.gcp.GcpRequestMetricsHttpTransport;
 import com.salesforce.multicloudj.common.gcp.GcpRetryClassifier;
 import com.salesforce.multicloudj.sts.driver.AbstractSts;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
@@ -123,11 +124,12 @@ public class GcpSts extends AbstractSts {
 
   /**
    * Initializes the HTTP transport factory if any proxy settings or a per-attempt timeout are
-   * provided. The factory carries impersonation, downscoping and token-exchange requests, and the
-   * token refreshes of application-default credentials this class loads itself (see {@link
-   * #withTransport}). Caller-supplied credentials keep the transport they were created with.
+   * provided, or metrics are enabled. The factory carries impersonation, downscoping and
+   * token-exchange requests, and the token refreshes of application-default credentials this class
+   * loads itself (see {@link #withTransport}). Caller-supplied credentials keep the transport they
+   * were created with, so their token refreshes are not recorded.
    *
-   * @param builder The builder containing proxy and retry configuration
+   * @param builder The builder containing proxy, retry and metrics configuration
    */
   private void initializeHttpTransportFactory(Builder builder) {
     if (builder.getProxyEndpoint() != null
@@ -135,6 +137,17 @@ public class GcpSts extends AbstractSts {
         || builder.getUseEnvironmentVariableProxyValues() != null
         || attemptTimeoutMillis(builder) != null) {
       this.httpTransportFactory = buildHttpTransportFactory(builder);
+    }
+
+    if (metrics.isEnabled()) {
+      HttpTransportFactory base = this.httpTransportFactory;
+      if (base == null) {
+        // google-auth-library's own default is a shared NetHttpTransport; one is created here so
+        // the same requests can be wrapped.
+        HttpTransport defaultTransport = new NetHttpTransport();
+        base = () -> defaultTransport;
+      }
+      this.httpTransportFactory = GcpRequestMetricsHttpTransport.wrap(base, metrics);
     }
   }
 
@@ -457,6 +470,10 @@ public class GcpSts extends AbstractSts {
   @Override
   public Builder builder() {
     return new Builder();
+  }
+
+  HttpTransportFactory getHttpTransportFactory() {
+    return httpTransportFactory;
   }
 
   GoogleCredentials getCredentials() {

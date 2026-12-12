@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.sts.aws;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.auto.service.AutoService;
+import com.salesforce.multicloudj.common.aws.AwsRequestMetricsPublisher;
 import com.salesforce.multicloudj.common.aws.AwsRetryClassifier;
 import com.salesforce.multicloudj.common.aws.AwsRetryStrategies;
 import com.salesforce.multicloudj.common.aws.CommonErrorCodeMapping;
@@ -61,10 +62,18 @@ public class AwsSts extends AbstractSts {
       sb = sb.httpClient(buildHttpClient(builder));
     }
 
-    if (builder.getRetryConfig() != null) {
+    if (builder.getRetryConfig() != null || metrics.isEnabled()) {
+      // A single override: each overrideConfiguration call replaces the previous configuration.
       sb =
           sb.overrideConfiguration(
-              config -> AwsRetryStrategies.applyRetryConfig(config, builder.getRetryConfig()));
+              config -> {
+                if (builder.getRetryConfig() != null) {
+                  AwsRetryStrategies.applyRetryConfig(config, builder.getRetryConfig());
+                }
+                if (metrics.isEnabled()) {
+                  config.addMetricPublisher(new AwsRequestMetricsPublisher(metrics));
+                }
+              });
     }
 
     this.stsClient = sb.build();
