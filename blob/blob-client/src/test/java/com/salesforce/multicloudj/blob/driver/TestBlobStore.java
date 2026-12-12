@@ -183,6 +183,11 @@ public class TestBlobStore extends AbstractBlobStore {
     // Test implementation - no-op
   }
 
+  /** Returns a builder for tests outside this package. */
+  public static Builder newBuilder() {
+    return new Builder();
+  }
+
   public static class Builder extends AbstractBlobStore.Builder<TestBlobStore, Builder> {
 
     protected Builder() {

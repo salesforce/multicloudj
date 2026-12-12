@@ -1,9 +1,11 @@
 package com.salesforce.multicloudj.common.gcp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.api.client.http.ByteArrayContent;
 import com.google.api.client.http.GenericUrl;
@@ -133,6 +135,61 @@ class GcpRequestMetricsHttpTransportTest {
     assertEquals(2, count("success", 200L));
   }
 
+  @Test
+  void unexpectedRuntimeExceptionIsRecordedAsUnknownAndRethrown() {
+    IllegalStateException failure = new IllegalStateException("boom");
+    ScriptedTransport scripted = new ScriptedTransport().fail(failure);
+
+    IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> get(scripted));
+
+    assertSame(failure, thrown);
+    Attributes attributes = onlyPoint().getAttributes();
+    assertEquals("unknown", attributes.get(OUTCOME));
+    assertEquals(
+        IllegalStateException.class.getName(),
+        attributes.get(AttributeKey.stringKey("error.type")));
+  }
+
+  @Test
+  void failureToBuildTheRequestPropagatesUnchangedAndRecordsNothing() {
+    IOException ioFailure = new IOException("cannot open connection");
+    IllegalArgumentException runtimeFailure = new IllegalArgumentException("bad url");
+
+    assertSame(ioFailure, assertThrows(IOException.class, () -> get(failingToBuild(ioFailure))));
+    assertSame(
+        runtimeFailure,
+        assertThrows(IllegalArgumentException.class, () -> get(failingToBuild(runtimeFailure))));
+    assertTrue(points().isEmpty());
+  }
+
+  @Test
+  void transportStateMethodsDelegate() throws IOException {
+    StatefulTransport delegate = new StatefulTransport();
+    HttpTransport transport = instrumented(delegate);
+
+    assertTrue(transport.supportsMethod("GET"));
+    assertFalse(transport.supportsMethod("TRACE"));
+    assertTrue(transport.isMtls());
+    assertFalse(transport.isShutdown());
+
+    transport.shutdown();
+
+    assertTrue(delegate.shutdownCalled);
+    assertTrue(transport.isShutdown());
+  }
+
+  private static HttpTransport failingToBuild(Exception failure) {
+    return new MockHttpTransport() {
+      @Override
+      public LowLevelHttpRequest buildRequest(String method, String url) throws IOException {
+        if (failure instanceof IOException) {
+          throw (IOException) failure;
+        }
+        throw (RuntimeException) failure;
+      }
+    };
+  }
+
   private static void get(HttpTransport delegate) throws IOException {
     instrumented(delegate)
         .createRequestFactory()
@@ -191,7 +248,7 @@ class GcpRequestMetricsHttpTransportTest {
       return this;
     }
 
-    ScriptedTransport fail(IOException failure) {
+    ScriptedTransport fail(Exception failure) {
       script.add(failure);
       return this;
     }
@@ -206,11 +263,39 @@ class GcpRequestMetricsHttpTransportTest {
               if (next instanceof IOException) {
                 throw (IOException) next;
               }
+              if (next instanceof RuntimeException) {
+                throw (RuntimeException) next;
+              }
               return (MockLowLevelHttpResponse) next;
             }
           };
       sent.add(request);
       return request;
+    }
+  }
+
+  /** Reports supported methods, mTLS and shutdown state so delegation can be observed. */
+  private static final class StatefulTransport extends MockHttpTransport {
+    private boolean shutdownCalled;
+
+    @Override
+    public boolean supportsMethod(String method) {
+      return !"TRACE".equals(method);
+    }
+
+    @Override
+    public boolean isMtls() {
+      return true;
+    }
+
+    @Override
+    public void shutdown() {
+      shutdownCalled = true;
+    }
+
+    @Override
+    public boolean isShutdown() {
+      return shutdownCalled;
     }
   }
 }

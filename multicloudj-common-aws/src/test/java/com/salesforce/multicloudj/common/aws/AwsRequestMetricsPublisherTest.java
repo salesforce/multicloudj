@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.salesforce.multicloudj.common.observability.ClientMetrics;
+import com.salesforce.multicloudj.common.observability.RequestOutcome;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.sdk.metrics.data.HistogramPointData;
@@ -217,5 +218,25 @@ class AwsRequestMetricsPublisherTest {
 
     @Override
     public void close() {}
+  }
+
+  @Test
+  void errorTypesAndStatusCodesMapToOutcomes() {
+    assertEquals(RequestOutcome.SUCCESS, AwsRequestMetricsPublisher.outcome(null, null));
+    assertEquals(RequestOutcome.SUCCESS, AwsRequestMetricsPublisher.outcome(null, 200));
+    assertEquals(RequestOutcome.SERVER_ERROR, AwsRequestMetricsPublisher.outcome(null, 503));
+    assertEquals(RequestOutcome.THROTTLED, AwsRequestMetricsPublisher.outcome("Throttling", 400));
+    assertEquals(
+        RequestOutcome.CLIENT_ERROR, AwsRequestMetricsPublisher.outcome("ServerError", 403));
+    assertEquals(
+        RequestOutcome.SERVER_ERROR, AwsRequestMetricsPublisher.outcome("ServerError", 500));
+    assertEquals(
+        RequestOutcome.SERVER_ERROR, AwsRequestMetricsPublisher.outcome("ServerError", null));
+    assertEquals(
+        RequestOutcome.TIMEOUT, AwsRequestMetricsPublisher.outcome("ConfiguredTimeout", null));
+    assertEquals(RequestOutcome.TRANSPORT_ERROR, AwsRequestMetricsPublisher.outcome("IO", null));
+    assertEquals(RequestOutcome.CLIENT_ERROR, AwsRequestMetricsPublisher.outcome("Other", 404));
+    assertEquals(RequestOutcome.UNKNOWN, AwsRequestMetricsPublisher.outcome("Other", null));
+    assertEquals(RequestOutcome.UNKNOWN, AwsRequestMetricsPublisher.outcome("Other", 500));
   }
 }

@@ -1,6 +1,8 @@
 package com.salesforce.multicloudj.common.observability;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -131,6 +133,45 @@ class MultiCloudJLoggerMetricsTest {
             .findFirst()
             .orElseThrow();
     assertEquals("upload", request.getAttributes().get(ClientMetrics.OPERATION));
+  }
+
+  @Test
+  void asyncOperationThatFailsBeforeReturningAFutureIsRecordedAsAFailure() {
+    MultiCloudJLogger logger = logger(true);
+    ResourceNotFoundException failure = new ResourceNotFoundException("missing");
+
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                logger.traceAsyncOperation(
+                    "blob.upload",
+                    null,
+                    null,
+                    ctx -> {
+                      throw failure;
+                    }));
+
+    assertSame(failure, thrown);
+    Attributes attributes = onlyPoint().getAttributes();
+    assertEquals("failure", attributes.get(ClientMetrics.OUTCOME));
+    assertEquals("not_found", attributes.get(ClientMetrics.ERROR_CATEGORY));
+  }
+
+  @Test
+  void asyncOperationReturningNoFutureIsRecordedAsASuccess() {
+    CompletableFuture<String> traced =
+        logger(true).traceAsyncOperation("blob.upload", null, null, ctx -> null);
+
+    assertNull(traced);
+    assertEquals("success", onlyPoint().getAttributes().get(ClientMetrics.OUTCOME));
+  }
+
+  @Test
+  void operationNameWithoutTheServicePrefixIsRecordedUnchanged() {
+    logger(true).traceOperation("listBuckets", null, null, ctx -> "ok");
+
+    assertEquals("listBuckets", onlyPoint().getAttributes().get(ClientMetrics.OPERATION));
   }
 
   @Test
