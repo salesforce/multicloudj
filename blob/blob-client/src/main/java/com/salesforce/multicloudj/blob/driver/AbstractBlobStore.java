@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.blob.driver;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.provider.Provider;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import java.io.File;
@@ -29,6 +30,8 @@ public abstract class AbstractBlobStore implements BlobStore, AutoCloseable {
   @Getter protected final String region;
   protected final CredentialsOverrider credentialsOverrider;
   protected final BlobStoreValidator validator;
+  private ClientMetrics clientMetrics = ClientMetrics.disabled();
+  private String serviceId;
 
   protected AbstractBlobStore(Builder<?, ?> builder) {
     this(
@@ -37,6 +40,8 @@ public abstract class AbstractBlobStore implements BlobStore, AutoCloseable {
         builder.getRegion(),
         builder.getCredentialsOverrider(),
         builder.getValidator());
+    this.clientMetrics = builder.getOrCreateClientMetrics();
+    this.serviceId = builder.getServiceId();
   }
 
   public AbstractBlobStore(
@@ -50,6 +55,26 @@ public abstract class AbstractBlobStore implements BlobStore, AutoCloseable {
     this.region = region;
     this.credentialsOverrider = credentials;
     this.validator = validator;
+  }
+
+  /**
+   * Returns the metrics this store records to; the public client records its operation metric
+   * here and provider implementations record request measurements.
+   *
+   * @return the client's metrics, disabled unless metrics were enabled
+   */
+  public ClientMetrics getClientMetrics() {
+    return clientMetrics;
+  }
+
+  /**
+   * Returns the service ID set on the client builder, which observability uses for calls that
+   * carry no per-call service ID.
+   *
+   * @return the service ID, or {@code null} when none was set
+   */
+  public String getServiceId() {
+    return serviceId;
   }
 
   /** {@inheritDoc} */
