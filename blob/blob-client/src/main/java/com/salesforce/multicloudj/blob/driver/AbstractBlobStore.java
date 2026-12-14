@@ -31,6 +31,7 @@ public abstract class AbstractBlobStore implements BlobStore, AutoCloseable {
   protected final CredentialsOverrider credentialsOverrider;
   protected final BlobStoreValidator validator;
   private ClientMetrics clientMetrics = ClientMetrics.disabled();
+  private String serviceId;
 
   protected AbstractBlobStore(Builder<?, ?> builder) {
     this(
@@ -40,6 +41,7 @@ public abstract class AbstractBlobStore implements BlobStore, AutoCloseable {
         builder.getCredentialsOverrider(),
         builder.getValidator());
     this.clientMetrics = builder.getOrCreateClientMetrics();
+    this.serviceId = builder.getServiceId();
   }
 
   public AbstractBlobStore(
@@ -63,6 +65,16 @@ public abstract class AbstractBlobStore implements BlobStore, AutoCloseable {
    */
   public ClientMetrics getClientMetrics() {
     return clientMetrics;
+  }
+
+  /**
+   * Returns the service ID set on the client builder, which observability uses for calls that
+   * carry no per-call service ID.
+   *
+   * @return the service ID, or {@code null} when none was set
+   */
+  public String getServiceId() {
+    return serviceId;
   }
 
   /** {@inheritDoc} */

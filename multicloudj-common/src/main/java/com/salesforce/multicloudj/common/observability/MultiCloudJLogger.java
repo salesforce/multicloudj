@@ -53,6 +53,7 @@ public class MultiCloudJLogger {
   private final String serviceName;
   private final String providerId;
   private final ClientMetrics metrics;
+  private final String defaultServiceId;
 
   /**
    * Creates a logger for a service client.
@@ -79,10 +80,35 @@ public class MultiCloudJLogger {
    */
   public MultiCloudJLogger(
       TracingPolicy policy, String serviceName, String providerId, ClientMetrics metrics) {
+    this(policy, serviceName, providerId, metrics, null);
+  }
+
+  /**
+   * Creates a logger for a service client with a client-wide service ID.
+   *
+   * <p>For calls whose {@link OperationContext} carries no service ID, {@code defaultServiceId} is
+   * reported as {@code service_id} in logs, spans and the operation metric, so every channel shows
+   * the same caller. The operation itself still receives the caller's context unchanged, so
+   * behavior that reads the per-call service ID, such as stamping it into blob metadata, only
+   * applies when the caller set one on the call.
+   *
+   * @param policy the per-client tracing policy; if {@code null}, the global default is used
+   * @param serviceName the SDK service name (e.g. {@code "blob"})
+   * @param providerId the provider identifier (e.g. {@code "aws"}, {@code "gcp"})
+   * @param metrics the client's metrics; {@code null} records no metrics
+   * @param defaultServiceId the client's service ID, or {@code null} for none
+   */
+  public MultiCloudJLogger(
+      TracingPolicy policy,
+      String serviceName,
+      String providerId,
+      ClientMetrics metrics,
+      String defaultServiceId) {
     this.policy = policy != null ? policy : MultiCloudJObservability.getDefaultTracingPolicy();
     this.serviceName = serviceName;
     this.providerId = providerId;
     this.metrics = metrics != null ? metrics : ClientMetrics.disabled();
+    this.defaultServiceId = StringUtils.isNotBlank(defaultServiceId) ? defaultServiceId : null;
   }
 
   /**
@@ -103,8 +129,10 @@ public class MultiCloudJLogger {
       Map<String, String> attributes,
       OperationContext operationContext,
       Function<OperationContext, T> tracedOperation) {
-    Function<OperationContext, T> operation = withOperationMetric(operationName, tracedOperation);
-    OperationContext effectiveContext = resolveContext(operationContext);
+    OperationContext callContext = resolveContext(operationContext);
+    OperationContext effectiveContext = withDefaultServiceId(callContext);
+    Function<OperationContext, T> operation =
+        withOperationMetric(operationName, ignored -> tracedOperation.apply(callContext));
     String bucket = bucketFrom(attributes);
 
     // Policy decision matrix (see TracingPolicy):
@@ -198,9 +226,10 @@ public class MultiCloudJLogger {
       Map<String, String> attributes,
       OperationContext operationContext,
       Function<OperationContext, CompletableFuture<T>> tracedOperation) {
+    OperationContext callContext = resolveContext(operationContext);
+    OperationContext effectiveContext = withDefaultServiceId(callContext);
     Function<OperationContext, CompletableFuture<T>> operation =
-        withAsyncOperationMetric(operationName, tracedOperation);
-    OperationContext effectiveContext = resolveContext(operationContext);
+        withAsyncOperationMetric(operationName, ignored -> tracedOperation.apply(callContext));
     String bucket = bucketFrom(attributes);
 
     if (policy == TracingPolicy.DISABLED) {
@@ -456,6 +485,17 @@ public class MultiCloudJLogger {
       return OperationContext.builder().correlationId("").build();
     }
     return context;
+  }
+
+  /**
+   * Returns the context reported by logs, spans and the operation metric: the caller's context,
+   * with the client's service ID when the call carries none.
+   */
+  private OperationContext withDefaultServiceId(OperationContext context) {
+    if (defaultServiceId == null || StringUtils.isNotBlank(context.getServiceId())) {
+      return context;
+    }
+    return context.toBuilder().serviceId(defaultServiceId).build();
   }
 
   private static String bucketFrom(Map<String, String> attributes) {

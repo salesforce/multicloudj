@@ -7,15 +7,18 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
+import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.sdk.metrics.data.HistogramPointData;
 import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.slf4j.MDC;
 
 class MultiCloudJLoggerMetricsTest {
 
@@ -175,10 +178,96 @@ class MultiCloudJLoggerMetricsTest {
   }
 
   @Test
+  void clientServiceIdIsReportedEverywhereButNotPassedToTheOperation() {
+    AtomicReference<String> mdcServiceId = new AtomicReference<>();
+    AtomicReference<OperationContext> received = new AtomicReference<>();
+
+    clientLogger("billing")
+        .traceOperation(
+            "blob.upload",
+            null,
+            null,
+            ctx -> {
+              mdcServiceId.set(MDC.get(MultiCloudJLogger.MDC_SERVICE_ID));
+              received.set(ctx);
+              return "ok";
+            });
+
+    assertEquals("billing", mdcServiceId.get());
+    assertEquals("billing", onlySpanServiceId());
+    assertEquals("billing", onlyPoint().getAttributes().get(ClientMetrics.SERVICE_ID));
+    // The operation sees only what the caller set, so nothing is stamped into stored data.
+    assertNull(received.get().getServiceId());
+  }
+
+  @Test
+  void perCallServiceIdIsReportedEverywhereAndPassedToTheOperation() {
+    AtomicReference<String> mdcServiceId = new AtomicReference<>();
+    AtomicReference<OperationContext> received = new AtomicReference<>();
+    OperationContext context = OperationContext.builder().serviceId("search").build();
+
+    clientLogger("billing")
+        .traceOperation(
+            "blob.upload",
+            null,
+            context,
+            ctx -> {
+              mdcServiceId.set(MDC.get(MultiCloudJLogger.MDC_SERVICE_ID));
+              received.set(ctx);
+              return "ok";
+            });
+
+    assertEquals("search", mdcServiceId.get());
+    assertEquals("search", onlySpanServiceId());
+    assertEquals("search", onlyPoint().getAttributes().get(ClientMetrics.SERVICE_ID));
+    assertEquals("search", received.get().getServiceId());
+  }
+
+  @Test
+  void asyncOperationReportsTheClientServiceIdButDoesNotPassIt() {
+    AtomicReference<OperationContext> received = new AtomicReference<>();
+
+    clientLogger("billing")
+        .traceAsyncOperation(
+            "blob.upload",
+            null,
+            null,
+            ctx -> {
+              received.set(ctx);
+              return CompletableFuture.completedFuture("ok");
+            })
+        .join();
+
+    assertEquals("billing", onlySpanServiceId());
+    assertEquals("billing", onlyPoint().getAttributes().get(ClientMetrics.SERVICE_ID));
+    assertNull(received.get().getServiceId());
+  }
+
+  @Test
   void disabledMetricsRecordNothing() {
     logger(false).traceOperation("blob.upload", null, null, ctx -> "ok");
 
     assertTrue(points().isEmpty());
+  }
+
+  private static MultiCloudJLogger clientLogger(String serviceId) {
+    ClientMetrics metrics =
+        ClientMetrics.builder()
+            .enabled(true)
+            .sdkService("blob")
+            .providerId("gcp")
+            .serviceId(serviceId)
+            .openTelemetry(otel.getOpenTelemetry())
+            .build();
+    return new MultiCloudJLogger(TracingPolicy.CHILD_AND_ROOT, "blob", "gcp", metrics, serviceId);
+  }
+
+  private static String onlySpanServiceId() {
+    assertEquals(1, otel.getSpans().size());
+    return otel.getSpans()
+        .get(0)
+        .getAttributes()
+        .get(AttributeKey.stringKey(MultiCloudJLogger.ATTR_SERVICE_ID));
   }
 
   private static List<HistogramPointData> points() {

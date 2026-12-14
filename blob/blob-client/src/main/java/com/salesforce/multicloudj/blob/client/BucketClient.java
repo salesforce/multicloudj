@@ -72,7 +72,8 @@ public class BucketClient implements AutoCloseable {
             tracingPolicy,
             SDK_SERVICE,
             blobStore != null ? blobStore.getProviderId() : null,
-            blobStore != null ? blobStore.getClientMetrics() : null);
+            blobStore != null ? blobStore.getClientMetrics() : null,
+            blobStore != null ? blobStore.getServiceId() : null);
   }
 
   public static BlobBuilder builder(String providerId) {
@@ -1001,11 +1002,17 @@ public class BucketClient implements AutoCloseable {
       String key,
       String versionId,
       ObjectRetentionConfig config) {
-    try {
-      blobStore.updateObjectRetention(key, versionId, config);
-    } catch (Throwable t) {
-      throw blobStore.mapException(t);
-    }
+    multiCloudJLogger.traceVoidOperation(
+        BlobSpanNames.UPDATE_OBJECT_RETENTION,
+        bucketAttrs(),
+        null,
+        ctx -> {
+          try {
+            blobStore.updateObjectRetention(key, versionId, config);
+          } catch (Throwable t) {
+            propagate(t);
+          }
+        });
   }
 
   /**
