@@ -29,6 +29,8 @@ import com.aliyun.ram20150501.models.GetRoleResponseBody;
 import com.aliyun.ram20150501.models.GetRoleResponseBody.GetRoleResponseBodyRole;
 import com.aliyun.ram20150501.models.UpdateRoleRequest;
 import com.aliyun.tea.TeaException;
+import com.aliyun.tea.TeaRetryableException;
+import com.aliyun.tea.TeaUnretryableException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsException;
 import com.salesforce.multicloudj.common.exceptions.ResourceConflictException;
@@ -45,6 +47,7 @@ import com.salesforce.multicloudj.iam.model.TrustConfiguration;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
@@ -304,18 +307,28 @@ class AliIamTest {
     assertFalse(limit.isRetryable());
   }
 
-  @Test
-  void mapExceptionTransportTimeoutIsRetryable() {
-    SubstrateSdkException read =
-        newIam().mapException(new RuntimeException(new SocketTimeoutException("Read timed out")));
-    SubstrateSdkException connect =
-        newIam()
-            .mapException(new RamCallException(new ConnectException("Connect timed out")));
+  /**
+   * The Tea client reports a timed-out or refused request as a TeaUnretryableException wrapping a
+   * code-less TeaRetryableException wrapping the transport failure. It has no error code or status,
+   * so the failure maps to UnknownException, which is retryable by default.
+   */
+  @ParameterizedTest
+  @MethodSource("transportFailures")
+  void mapExceptionTransportFailureFromTheTeaClientIsRetryable(IOException transport) {
+    TeaRetryableException retryable = new TeaRetryableException(transport);
+    TeaUnretryableException failure = new TeaUnretryableException(retryable);
 
-    assertEquals(UnknownException.class, read.getClass());
-    assertTrue(read.isRetryable());
-    assertEquals(UnknownException.class, connect.getClass());
-    assertTrue(connect.isRetryable());
+    SubstrateSdkException mapped = newIam().mapException(failure);
+
+    assertEquals(UnknownException.class, mapped.getClass());
+    assertTrue(mapped.isRetryable());
+    assertSame(failure, mapped.getCause());
+  }
+
+  static Stream<IOException> transportFailures() {
+    return Stream.of(
+        new SocketTimeoutException("Read timed out"),
+        new ConnectException("Connect timed out"));
   }
 
   @Test

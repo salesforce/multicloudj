@@ -19,8 +19,6 @@ import com.salesforce.multicloudj.iam.model.GetAttachedPoliciesRequest;
 import com.salesforce.multicloudj.iam.model.GetIdentityRequest;
 import com.salesforce.multicloudj.iam.model.GetInlinePolicyDetailsRequest;
 import com.salesforce.multicloudj.iam.model.RemovePolicyRequest;
-import java.net.ConnectException;
-import java.net.SocketTimeoutException;
 import java.util.List;
 import org.apache.commons.lang3.StringUtils;
 
@@ -79,8 +77,6 @@ public class AliIam extends AbstractIam {
           RamErrorCodes.startsWith(tea, THROTTLING_PREFIX)
               ? Boolean.TRUE
               : AliRetryClassifier.classifyByStatusCode(tea.getStatusCode());
-    } else if (hasTransportTimeout(t)) {
-      retryableHint = Boolean.TRUE;
     }
     return ExceptionHandler.build(ErrorCodeMapping.getException(t), t, retryableHint);
   }
@@ -98,21 +94,6 @@ public class AliIam extends AbstractIam {
       current = current.getCause();
     }
     return null;
-  }
-
-  /**
-   * Connect and read timeouts are retryable. A failure without a RAM error code is already
-   * retryable by default, so this only makes the rule explicit.
-   */
-  private static boolean hasTransportTimeout(Throwable throwable) {
-    Throwable current = throwable;
-    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
-      if (current instanceof SocketTimeoutException || current instanceof ConnectException) {
-        return true;
-      }
-      current = current.getCause();
-    }
-    return false;
   }
 
   /** The RAM client holds no closeable resources; HTTP connections are pooled process-wide. */
