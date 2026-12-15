@@ -66,6 +66,12 @@ Create and manage encryption keys, key policies, and imported key material in a 
 
 - [KMS](kms-guide.html)
 
+## 🔑 Credentials
+
+Supply your own credentials, including short-lived session credentials that the SDK refreshes for you, to any supporting client.
+
+- [Overriding Credentials](credentials-guide.html)
+
 ---
 
 ## 🧪 Testing

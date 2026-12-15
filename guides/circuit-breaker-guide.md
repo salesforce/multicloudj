@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Client-side Circuit Breaking
-nav_order: 10
+nav_order: 11
 parent: Usage Guides
 ---
 
