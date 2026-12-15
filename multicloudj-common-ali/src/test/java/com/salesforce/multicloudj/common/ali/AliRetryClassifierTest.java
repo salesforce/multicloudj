@@ -20,6 +20,11 @@ class AliRetryClassifierTest {
   }
 
   @Test
+  void status429_isRetryable() {
+    assertEquals(Boolean.TRUE, AliRetryClassifier.classifyByStatusCode(429));
+  }
+
+  @Test
   void otherClientErrors_areNonRetryable() {
     assertEquals(Boolean.FALSE, AliRetryClassifier.classifyByStatusCode(400));
     assertEquals(Boolean.FALSE, AliRetryClassifier.classifyByStatusCode(403));
@@ -30,6 +35,7 @@ class AliRetryClassifierTest {
   void unknownStatus_returnsNull() {
     assertNull(AliRetryClassifier.classifyByStatusCode(0));
     assertNull(AliRetryClassifier.classifyByStatusCode(200));
+    assertNull(AliRetryClassifier.classifyByStatusCode(600));
   }
 
   @Test
