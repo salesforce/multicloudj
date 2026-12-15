@@ -341,7 +341,7 @@ public class AliKms extends AbstractKms {
     }
   }
 
-  private static Client createClient(Builder builder) {
+  static Client createClient(Builder builder) {
     if (builder.getRegion() == null && builder.getEndpoint() == null) {
       throw new InvalidArgumentException("region or endpoint is required");
     }
@@ -377,7 +377,11 @@ public class AliKms extends AbstractKms {
     }
   }
 
-  /** Without an override the SDK's default credential chain resolves credentials per request. */
+  /**
+   * Without an override the SDK's default credential chain resolves credentials per request. A
+   * session credentials supplier is handed to the SDK as a credentials client that asks the
+   * supplier on every request.
+   */
   private static void applyCredentials(Config config, CredentialsOverrider overrider) {
     if (overrider == null || overrider.getType() == null) {
       try {
@@ -392,8 +396,9 @@ public class AliKms extends AbstractKms {
           "credentials type " + overrider.getType() + " is not supported");
     }
     if (overrider.getSessionCredentialsSupplier() != null) {
-      throw new UnSupportedOperationException(
-          "A session credentials supplier is not supported yet for KMS");
+      config.setCredential(
+          SupplierCredentialsProvider.credentialClient(overrider.getSessionCredentialsSupplier()));
+      return;
     }
     StsCredentials credentials = overrider.getSessionCredentials();
     config.setAccessKeyId(credentials.getAccessKeyId());

@@ -113,13 +113,26 @@ public class OciHttpTransport implements AutoCloseable {
     if (httpClient != null) {
       this.httpClient = httpClient;
     } else {
-      HttpClientBuilder builder =
-          HttpRetryExecutor.configureClient(HttpClients.custom(), retryConfig);
+      HttpClientBuilder builder = configureClient(HttpClients.custom(), retryConfig);
       for (HttpRequestInterceptor interceptor : registry.getInterceptors()) {
         builder.addInterceptorLast(interceptor);
       }
       this.httpClient = builder.build();
     }
+  }
+
+  /**
+   * Configures an HTTP client being built for registry-related requests so that the RetryConfig
+   * is the only retry policy applied: the client's automatic retries are disabled, and the
+   * attempt timeout bounds pool leases, connects, and waits for data.
+   *
+   * @param builder the HTTP client builder to configure
+   * @param retryConfig the retry configuration, or null to keep the client defaults
+   * @return the same builder
+   */
+  public static HttpClientBuilder configureClient(
+      HttpClientBuilder builder, RetryConfig retryConfig) {
+    return HttpRetryExecutor.configureClient(builder, retryConfig);
   }
 
   /**

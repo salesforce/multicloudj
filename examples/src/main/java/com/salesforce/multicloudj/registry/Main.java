@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.registry;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.examples.AppConfig;
 import com.salesforce.multicloudj.registry.client.ContainerRegistryClient;
 import com.salesforce.multicloudj.registry.model.Image;
@@ -169,6 +170,7 @@ public class Main {
       demonstratePullByDigest();
       demonstratePlatformSelection();
       demonstrateExtractFilesystem();
+      demonstrateRetryConfiguration();
       demonstrateErrorHandling();
 
       showSuccess("Registry demo completed successfully!");
@@ -339,6 +341,55 @@ public class Main {
     } catch (Exception e) {
       showError("Unexpected error: " + e.getMessage());
       logger.error("Extract filesystem demo failed", e);
+    }
+
+    waitForEnter("Press Enter to continue...");
+  }
+
+  /**
+   * Demonstrates configuring retries with {@link RetryConfig}. Registry requests that fail with
+   * HTTP 429, 5xx or a transient I/O error are retried with exponential backoff; other failures,
+   * such as a missing tag, are returned immediately.
+   */
+  private void demonstrateRetryConfiguration() {
+    showSectionHeaderWithPause("Retry Configuration");
+
+    RetryConfig retryConfig =
+        RetryConfig.builder()
+            .mode(RetryConfig.Mode.EXPONENTIAL)
+            .maxAttempts(3)
+            .initialDelayMillis(200)
+            .maxDelayMillis(2000)
+            .attemptTimeout(10_000L)
+            .build();
+    showInfo("Exponential backoff: 3 attempts, 200 ms initial delay, 2 s max delay");
+    showInfo("Attempt timeout: 10 s");
+
+    try (ContainerRegistryClient client =
+        ContainerRegistryClient.builder(provider)
+            .withRegistryEndpoint(registryEndpoint)
+            .withRegion(region)
+            .withRetryConfig(retryConfig)
+            .build()) {
+
+      String imageRef = repository + ":" + tag;
+      Image image = client.pull(imageRef);
+      showSuccess("Pulled with retry configuration: " + image.getDigest());
+      showSuccess("Layers loaded: " + image.getLayers().size());
+
+      showInfo("Pulling a non-existent tag (not retried, expect ResourceNotFoundException)...");
+      try {
+        client.pull(repository + ":non-existent-tag-that-does-not-exist");
+        showError("Expected ResourceNotFoundException was not thrown");
+      } catch (ResourceNotFoundException e) {
+        showSuccess("Correctly caught ResourceNotFoundException: " + truncate(e.getMessage(), 100));
+      }
+
+    } catch (SubstrateSdkException e) {
+      showError("Pull with retry configuration failed: " + e.getMessage());
+    } catch (Exception e) {
+      showError("Unexpected error: " + e.getMessage());
+      logger.error("Retry configuration demo failed", e);
     }
 
     waitForEnter("Press Enter to continue to error handling...");
