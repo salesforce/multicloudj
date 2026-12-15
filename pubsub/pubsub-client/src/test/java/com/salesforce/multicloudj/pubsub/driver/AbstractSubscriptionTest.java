@@ -553,6 +553,33 @@ public class AbstractSubscriptionTest {
   }
 
   @Test
+  @Timeout(10)
+  void testRetryablePrefetchErrorThatIsNotRuntimeExceptionBecomesPermanent() throws Exception {
+    Error fetchError = new AssertionError("retryable error");
+    AtomicInteger fetches = new AtomicInteger();
+    TestSubscription sub =
+        new TestSubscription(new MockMessageSource()) {
+          @Override
+          protected List<Message> doReceiveBatch(int batchSize) {
+            fetches.incrementAndGet();
+            throw fetchError;
+          }
+
+          @Override
+          public boolean isRetryable(Throwable error) {
+            return error == fetchError;
+          }
+        };
+
+    SubstrateSdkException thrown = assertThrows(SubstrateSdkException.class, sub::receive);
+    assertSame(fetchError, thrown.getCause());
+    assertThrows(SubstrateSdkException.class, sub::receive);
+    assertEquals(1, fetches.get(), "a permanent error must stop further fetches");
+
+    sub.close();
+  }
+
+  @Test
   void testAdvancedShutdownLogic() throws Exception {
     MockMessageSource source = new MockMessageSource();
     source.addMessages(List.of(Message.builder().withBody("test".getBytes()).build()));
