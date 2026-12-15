@@ -98,7 +98,9 @@ import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.CommonErrorCodeMapping;
 import com.salesforce.multicloudj.common.gcp.GcpConstants;
 import com.salesforce.multicloudj.common.gcp.GcpCredentialsProvider;
+import com.salesforce.multicloudj.common.gcp.GcpRequestMetricsHttpTransport;
 import com.salesforce.multicloudj.common.gcp.GcpRetryClassifier;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.provider.Provider;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -2003,11 +2005,36 @@ public class GcpBlobStore extends AbstractBlobStore {
       return buildHttpStorageOptions(builder).getService();
     }
 
+    /**
+     * Returns the HTTP transport options for an HTTP/JSON or XML-API client, or {@code null} when
+     * neither connection settings nor metrics require overriding the SDK's default transport.
+     * With metrics enabled, every transport the client creates records each request it sends.
+     */
+    private static HttpTransportOptions httpTransportOptions(Builder builder) {
+      ClientMetrics metrics = builder.getOrCreateClientMetrics();
+      if (!shouldConfigureHttpClient(builder) && !metrics.isEnabled()) {
+        return null;
+      }
+      HttpTransportOptions base =
+          shouldConfigureHttpClient(builder)
+              ? buildTransportOptions(builder)
+              : HttpTransportOptions.newBuilder().build();
+      if (!metrics.isEnabled()) {
+        return base;
+      }
+      return base.toBuilder()
+          .setHttpTransportFactory(
+              GcpRequestMetricsHttpTransport.wrap(
+                  base.getHttpTransportFactory(), metrics, GcsRequestNames::describe))
+          .build();
+    }
+
     /** Builds HTTP/JSON transport StorageOptions for the main storage client. */
     private static StorageOptions buildHttpStorageOptions(Builder builder) {
       StorageOptions.Builder storageOptionsBuilder = StorageOptions.newBuilder();
-      if (shouldConfigureHttpClient(builder)) {
-        storageOptionsBuilder.setTransportOptions(buildTransportOptions(builder));
+      HttpTransportOptions transportOptions = httpTransportOptions(builder);
+      if (transportOptions != null) {
+        storageOptionsBuilder.setTransportOptions(transportOptions);
       }
       applyCommonStorageOptions(builder, storageOptionsBuilder);
       return storageOptionsBuilder.build();
@@ -2054,8 +2081,9 @@ public class GcpBlobStore extends AbstractBlobStore {
      */
     private static MultipartUploadClient buildMultipartUploadClient(Builder builder) {
       HttpStorageOptions.Builder storageOptionsBuilder = HttpStorageOptions.http();
-      if (shouldConfigureHttpClient(builder)) {
-        storageOptionsBuilder.setTransportOptions(buildTransportOptions(builder));
+      HttpTransportOptions transportOptions = httpTransportOptions(builder);
+      if (transportOptions != null) {
+        storageOptionsBuilder.setTransportOptions(transportOptions);
       }
 
       String endpoint = normalizeEndpoint(builder.getEndpoint());

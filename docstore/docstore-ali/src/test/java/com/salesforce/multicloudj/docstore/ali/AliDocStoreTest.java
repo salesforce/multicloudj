@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.docstore.ali;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -11,6 +12,7 @@ import com.alicloud.openservices.tablestore.ClientConfiguration;
 import com.alicloud.openservices.tablestore.ClientException;
 import com.alicloud.openservices.tablestore.SyncClient;
 import com.alicloud.openservices.tablestore.TableStoreException;
+import com.alicloud.openservices.tablestore.core.auth.CredentialsProvider;
 import com.alicloud.openservices.tablestore.model.AbortTransactionRequest;
 import com.alicloud.openservices.tablestore.model.BatchGetRowResponse;
 import com.alicloud.openservices.tablestore.model.CapacityUnit;
@@ -69,14 +71,18 @@ import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.lang.reflect.Field;
 import java.net.URI;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.junit.jupiter.api.AfterEach;
@@ -84,6 +90,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 
 class AliDocStoreTest {
   BookWithoutNest book =
@@ -2601,5 +2608,52 @@ class AliDocStoreTest {
   @Test
   void testBuildClientConfigurationWithoutRetryConfigUsesSdkDefaults() {
     Assertions.assertNull(AliDocStore.Builder.buildClientConfiguration(null));
+  }
+
+  @Test
+  void theConstructedClientResolvesTheSupplierCredentialsOnEveryRequest() {
+    AtomicInteger resolutions = new AtomicInteger();
+    Supplier<StsCredentials> supplier =
+        () ->
+            new StsCredentials(
+                "key" + resolutions.incrementAndGet(),
+                "secret",
+                "token",
+                Instant.now().plusSeconds(3600));
+    CredentialsOverrider overrider = mock(CredentialsOverrider.class);
+    when(overrider.getType()).thenReturn(CredentialsType.SESSION);
+    when(overrider.getSessionCredentialsSupplier()).thenReturn(supplier);
+    AtomicReference<CredentialsProvider> passedToTheClient = new AtomicReference<>();
+
+    // The client is not built for real: its constructor starts IO threads. The provider handed to
+    // the constructor is what the client asks for credentials on every request.
+    try (MockedConstruction<SyncClient> constructed =
+        mockConstruction(
+            SyncClient.class,
+            (client, context) ->
+                context.arguments().stream()
+                    .filter(CredentialsProvider.class::isInstance)
+                    .map(CredentialsProvider.class::cast)
+                    .findFirst()
+                    .ifPresent(passedToTheClient::set))) {
+      new AliDocStore()
+          .builder()
+          .withRegion("cn-shanghai")
+          .withInstanceId("instance")
+          .withEndpointType("internet")
+          .withCredentialsOverrider(overrider)
+          .withCollectionOptions(
+              new CollectionOptions.CollectionOptionsBuilder()
+                  .withTableName("table")
+                  .withPartitionKey("title")
+                  .build())
+          .build();
+
+      Assertions.assertEquals(1, constructed.constructed().size());
+      Assertions.assertEquals(0, resolutions.get());
+      Assertions.assertEquals("key1", passedToTheClient.get().getCredentials().getAccessKeyId());
+      Assertions.assertEquals("key2", passedToTheClient.get().getCredentials().getAccessKeyId());
+      Assertions.assertEquals(2, resolutions.get());
+    }
   }
 }

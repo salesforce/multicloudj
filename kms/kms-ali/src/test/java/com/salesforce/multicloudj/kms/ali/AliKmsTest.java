@@ -66,12 +66,17 @@ import com.salesforce.multicloudj.kms.model.PrincipalType;
 import com.salesforce.multicloudj.kms.model.ProtectionLevel;
 import com.salesforce.multicloudj.kms.model.WrappingAlgorithm;
 import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
+import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import com.salesforce.multicloudj.sts.model.CredentialsType;
+import com.salesforce.multicloudj.sts.model.StsCredentials;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -626,6 +631,30 @@ class AliKmsTest {
   @Test
   void buildWithoutRegionOrEndpointFails() {
     assertThrows(InvalidArgumentException.class, () -> new AliKms.Builder().build());
+  }
+
+  @Test
+  void theConstructedClientResolvesTheSupplierCredentialsOnEveryRequest() {
+    AtomicInteger resolutions = new AtomicInteger();
+    Supplier<StsCredentials> supplier =
+        () ->
+            new StsCredentials(
+                "key" + resolutions.incrementAndGet(),
+                "secret",
+                "token",
+                Instant.now().plusSeconds(3600));
+    CredentialsOverrider overrider = mock(CredentialsOverrider.class);
+    when(overrider.getType()).thenReturn(CredentialsType.SESSION);
+    when(overrider.getSessionCredentialsSupplier()).thenReturn(supplier);
+
+    Client constructed =
+        AliKms.createClient(
+            new AliKms.Builder().withRegion(REGION).withCredentialsOverrider(overrider));
+
+    assertEquals(0, resolutions.get());
+    assertEquals("key1", constructed._credential.getCredential().getAccessKeyId());
+    assertEquals("key2", constructed._credential.getCredential().getAccessKeyId());
+    assertEquals(2, resolutions.get());
   }
 
   @Test

@@ -3,16 +3,20 @@ package com.salesforce.multicloudj.sts.client;
 import com.google.common.collect.ImmutableSet;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.driver.AbstractSts;
+import com.salesforce.multicloudj.sts.driver.StsOperationNames;
 import com.salesforce.multicloudj.sts.model.AssumeRoleWebIdentityRequest;
 import com.salesforce.multicloudj.sts.model.AssumedRoleRequest;
 import com.salesforce.multicloudj.sts.model.CallerIdentity;
 import com.salesforce.multicloudj.sts.model.GetAccessTokenRequest;
 import com.salesforce.multicloudj.sts.model.GetCallerIdentityRequest;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import io.opentelemetry.api.OpenTelemetry;
 import java.net.URI;
 import java.util.ServiceLoader;
+import java.util.function.Supplier;
 
 /**
  * StsClient class in the Portable Client for interacting with Security Token Service (STS) in a
@@ -20,6 +24,7 @@ import java.util.ServiceLoader;
  */
 public class StsClient {
   protected AbstractSts sts;
+  private final ClientMetrics metrics;
 
   /**
    * Constructor for StsClient with StsBuilder.
@@ -28,6 +33,8 @@ public class StsClient {
    */
   protected StsClient(AbstractSts sts) {
     this.sts = sts;
+    ClientMetrics providerMetrics = sts != null ? sts.getClientMetrics() : null;
+    this.metrics = providerMetrics != null ? providerMetrics : ClientMetrics.disabled();
   }
 
   /**
@@ -94,11 +101,7 @@ public class StsClient {
    * @return The StsCredentials for the assumed role.
    */
   public StsCredentials getAssumeRoleCredentials(AssumedRoleRequest request) {
-    try {
-      return this.sts.assumeRole(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return record(StsOperationNames.ASSUME_ROLE, () -> this.sts.assumeRole(request));
   }
 
   /**
@@ -107,11 +110,7 @@ public class StsClient {
    * @return The CallerIdentity.
    */
   public CallerIdentity getCallerIdentity() {
-    try {
-      return getCallerIdentity(GetCallerIdentityRequest.builder().build());
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return getCallerIdentity(GetCallerIdentityRequest.builder().build());
   }
 
   /**
@@ -120,11 +119,7 @@ public class StsClient {
    * @return The CallerIdentity.
    */
   public CallerIdentity getCallerIdentity(GetCallerIdentityRequest request) {
-    try {
-      return this.sts.getCallerIdentity(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return record(StsOperationNames.GET_CALLER_IDENTITY, () -> this.sts.getCallerIdentity(request));
   }
 
   /**
@@ -134,11 +129,7 @@ public class StsClient {
    * @return The StsCredentials containing the access token.
    */
   public StsCredentials getAccessToken(GetAccessTokenRequest request) {
-    try {
-      return this.sts.getAccessToken(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return record(StsOperationNames.GET_ACCESS_TOKEN, () -> this.sts.getAccessToken(request));
   }
 
   /**
@@ -149,11 +140,26 @@ public class StsClient {
    */
   public StsCredentials getAssumeRoleWithWebIdentityCredentials(
       AssumeRoleWebIdentityRequest request) {
-    try {
-      return this.sts.assumeRoleWithWebIdentity(request);
-    } catch (Throwable t) {
-      throw this.sts.mapException(t);
-    }
+    return record(
+        StsOperationNames.ASSUME_ROLE_WITH_WEB_IDENTITY,
+        () -> this.sts.assumeRoleWithWebIdentity(request));
+  }
+
+  /**
+   * Runs an operation and records it in the operation metric. Provider exceptions are mapped
+   * before they are recorded, so the metric's error category matches the exception the caller
+   * receives.
+   */
+  private <T> T record(String operationName, Supplier<T> operation) {
+    return metrics.recordOperation(
+        operationName,
+        () -> {
+          try {
+            return operation.get();
+          } catch (Throwable t) {
+            throw this.sts.mapException(t);
+          }
+        });
   }
 
   /** Builder class for StsClient. */
@@ -240,6 +246,45 @@ public class StsClient {
      */
     public StsBuilder withRetryConfig(RetryConfig retryConfig) {
       this.stsBuilder.withRetryConfig(retryConfig);
+      return this;
+    }
+
+    /**
+     * Enables or disables metrics for this client: one measurement per client operation and one
+     * per network request the provider SDK sends. When not set, the global default applies (see
+     * {@link com.salesforce.multicloudj.common.observability.MultiCloudJObservability}).
+     *
+     * @param metricsEnabled Whether to record metrics, or null for the global default.
+     * @return This StsBuilder instance.
+     */
+    public StsBuilder withMetricsEnabled(Boolean metricsEnabled) {
+      this.stsBuilder.withMetricsEnabled(metricsEnabled);
+      return this;
+    }
+
+    /**
+     * Sets the ID of the calling service, recorded as {@code service_id} on every metric. When not
+     * set, metrics carry no {@code service_id}, and the OpenTelemetry resource's {@code
+     * service.name} identifies the service.
+     *
+     * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'.
+     * @return This StsBuilder instance.
+     */
+    public StsBuilder withServiceId(String serviceId) {
+      this.stsBuilder.withServiceId(serviceId);
+      return this;
+    }
+
+    /**
+     * Sets the OpenTelemetry instance metrics are recorded to. When not set, metrics go to the
+     * globally registered instance once the application registers one; measurements taken
+     * before then are dropped, and building the client does not register a global.
+     *
+     * @param openTelemetry The OpenTelemetry instance.
+     * @return This StsBuilder instance.
+     */
+    public StsBuilder withOpenTelemetry(OpenTelemetry openTelemetry) {
+      this.stsBuilder.withOpenTelemetry(openTelemetry);
       return this;
     }
 

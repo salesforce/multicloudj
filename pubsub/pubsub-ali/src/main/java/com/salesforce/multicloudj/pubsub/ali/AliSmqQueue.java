@@ -76,6 +76,7 @@ public class AliSmqQueue extends AliBaseTopic<AliSmqQueue> {
       convertedSubBatches.add(smqMessages);
     }
     for (List<com.aliyun.mns.model.Message> smqMessages : convertedSubBatches) {
+      verifyCredentials();
       try {
         queue.batchPutMessage(smqMessages);
       } catch (BatchSendException e) {
