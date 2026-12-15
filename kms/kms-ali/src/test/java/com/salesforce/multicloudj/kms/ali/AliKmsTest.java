@@ -827,6 +827,28 @@ class AliKmsTest {
   }
 
   @Test
+  void failuresWithoutTeaExceptionAreNotRetried() throws Exception {
+    IllegalStateException failure = new IllegalStateException("boom");
+    doThrow(failure).when(client).enableKey(any());
+    doThrow(failure).when(client).createKey(any());
+    List<Long> sleeps = new ArrayList<>();
+    AliKms retrying = retryingKms(RetryConfig.builder().maxAttempts(3).build(), sleeps);
+
+    assertSame(failure, assertThrows(IllegalStateException.class, () -> retrying.enableKey(KEY)));
+    assertSame(
+        failure,
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                retrying.createKey(
+                    com.salesforce.multicloudj.kms.model.CreateKeyRequest.builder().build())));
+
+    verify(client, times(1)).enableKey(any());
+    verify(client, times(1)).createKey(any());
+    assertTrue(sleeps.isEmpty());
+  }
+
+  @Test
   void createKeyIsNotRetriedOnNetworkFailure() throws Exception {
     doThrow(new TeaUnretryableException(new TeaRetryableException()))
         .when(client)

@@ -218,6 +218,8 @@ public class AliKms extends AbstractKms {
             .setEncryptedKeyMaterial(
                 Base64.getEncoder().encodeToString(request.getWrappedKeyMaterial()))
             .setKeyMaterialExpireUnix(expireUnix);
+    // Safe to retry: KMS accepts reimporting the same key material at any time
+    // (https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/api-kms-2016-01-20-importkeymaterial).
     invoke(() -> kmsClient.importKeyMaterial(nativeRequest));
     return request.getKeyRef();
   }
@@ -418,11 +420,16 @@ public class AliKms extends AbstractKms {
   }
 
   /**
-   * A failure is throttled when the error code reports throttling or the HTTP status is 429. KMS
-   * rejects a throttled request before processing it, so a non-idempotent call such as createKey
-   * or createAlias can be retried without creating a duplicate key or failing on an alias the
-   * first attempt already created. Other failures, such as a 5xx or a lost response, can follow a
-   * request that succeeded, so those calls are not retried on them.
+   * A failure is throttled when the error code reports throttling or the HTTP status is 429.
+   *
+   * <p>KMS throttles requests above the per-account, per-region QPS quota of each API
+   * (https://www.alibabacloud.com/help/en/kms/key-management-service/product-overview/performance-data).
+   * A throttled request is assumed to be rejected before KMS acts on it, since the quota is an
+   * admission check; the documentation does not state this outright. On that basis a
+   * non-idempotent call such as createKey or createAlias can be retried without creating a
+   * duplicate key or failing on an alias the first attempt already created. Other failures, such
+   * as a 5xx or a lost response, can follow a request that succeeded, so those calls are not
+   * retried on them.
    */
   static boolean isThrottled(Throwable t) {
     TeaException tea = ErrorCodeMapping.findTeaException(t);
