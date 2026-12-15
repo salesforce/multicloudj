@@ -194,7 +194,7 @@ Provider SDKs may wrap the supplier's exception, so the type a caller sees can d
 | The first fetch fails, or a fetch fails after the credentials expired | The failure is thrown to the caller. It is remembered for 10 seconds: during that window the same exception instance is rethrown without calling the supplier. A successful fetch clears it. |
 | Other callers while no servable credentials exist and a fetch is in flight | They wait up to the refresh wait timeout, then fail with a retryable `DeadlineExceededException`. |
 | The calling thread is interrupted while waiting | A non-retryable `DeadlineExceededException`, with the thread's interrupt flag restored. |
-| The supplier returns a null result, a blank security token, a null expiration, or an expiration that is not in the future | A non-retryable `UnAuthorizedException`. The result is never cached, so the previous credentials keep being served. |
+| The supplier returns a null result, a blank security token, a null expiration, or an expiration that is not in the future | The result is rejected and never cached. It counts as a failed fetch, like the first two rows, with a non-retryable `UnAuthorizedException`. The previous credentials keep being served only while they are valid. After they expire, or if there were none, the exception is thrown and remembered for 10 seconds. |
 | The supplier returns credentials that a provider rejects for missing fields (see Provider-Specific Notes) | A non-retryable `UnAuthorizedException`. Unlike the checks above, these credentials replace the previous ones until the next refresh. |
 
 ---
@@ -271,7 +271,7 @@ Legend: **Fixed + supplier** means a fixed `SESSION` override and a supplier are
 | Pub/Sub | `TopicClient`, `SubscriptionClient` | ✅ Fixed + supplier | ✅ Fixed + supplier | ✅ Fixed + supplier |
 | KMS | `KmsClient` | ✅ Fixed + supplier | ✅ Fixed + supplier | ✅ Fixed + supplier |
 | IAM | `IamClient` | ❌ Ignored | ✅ Fixed + supplier | N/A (no module) |
-| Container Registry | `RegistryClient` | ✅ Fixed + supplier | ✅ Fixed + supplier | N/A (no module) |
+| Container Registry | `ContainerRegistryClient` | ✅ Fixed + supplier | ✅ Fixed + supplier | N/A (no module) |
 | STS | `StsClient`, `StsVerifier` | No overrider | No overrider | No overrider |
 | STS | `StsUtilities` | ❌ Supplier rejected, fixed ignored | ✅ Fixed + supplier | ✅ Fixed + supplier |
 | DB Backup Restore | `DBBackupRestoreClient` | No overrider | No overrider | No overrider |
@@ -287,7 +287,7 @@ Columns are `ASSUME_ROLE` (AR) and `ASSUME_ROLE_WEB_IDENTITY` (WI) for each prov
 | Pub/Sub | `TopicClient`, `SubscriptionClient` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | ❌ Rejected with `UnSupportedOperationException` | ❌ Rejected with `UnSupportedOperationException` |
 | KMS | `KmsClient` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | ❌ Rejected with `UnSupportedOperationException` | ❌ Rejected with `UnSupportedOperationException` |
 | IAM | `IamClient` | ❌ Ignored | ❌ Ignored | ✅ Supported | ✅ Supported | N/A (no module) | N/A (no module) |
-| Container Registry | `RegistryClient` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | N/A (no module) | N/A (no module) |
+| Container Registry | `ContainerRegistryClient` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | N/A (no module) | N/A (no module) |
 | STS | `StsClient`, `StsVerifier` | No overrider | No overrider | No overrider | No overrider | No overrider | No overrider |
 | STS | `StsUtilities` | Only `role` is used (impersonation); other fields unused | Only `role` is used (impersonation); other fields unused | ❌ Not supported | ❌ Not supported | ❌ Not supported | ❌ Not supported |
 | DB Backup Restore | `DBBackupRestoreClient` | No overrider | No overrider | No overrider | No overrider | No overrider | No overrider |
