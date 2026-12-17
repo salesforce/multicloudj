@@ -5,8 +5,12 @@ import com.aliyun.kms20160120.models.GetSecretValueRequest;
 import com.aliyun.tea.TeaException;
 import com.aliyun.teaopenapi.models.Config;
 import com.aliyun.teautil.models.RuntimeOptions;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.auto.service.AutoService;
+import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
+import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.dbcredentials.driver.AbstractDbCredentials;
 import com.salesforce.multicloudj.dbcredentials.driver.ConnectionContext;
@@ -103,18 +107,13 @@ public final class AliDbCredentials extends AbstractDbCredentials {
 
   private DbCredentials fetch(Client client, String name, ConnectionContext target) {
     try {
-      var runtime =
-          new RuntimeOptions()
-              .setAutoretry(false)
-              .setMaxAttempts(1)
-              .setConnectTimeout(target.deadline().remainingMillis())
-              .setReadTimeout(target.deadline().remainingMillis());
+      var runtime = new RuntimeOptions().setAutoretry(false).setMaxAttempts(1);
       var response = retrieve(client, name, target, runtime);
       var body = response.getBody();
       if (body == null || body.getSecretData() == null) {
         throw new IllegalArgumentException("Secret has no credential data");
       }
-      var data = JSON.readTree(body.getSecretData());
+      var data = parseSecret(body.getSecretData());
       if (!data.path("AccountName").isTextual()
           || data.path("AccountName").asText().isBlank()
           || !data.path("AccountPassword").isTextual()
@@ -130,11 +129,19 @@ public final class AliDbCredentials extends AbstractDbCredentials {
           data.get("AccountPassword").asText(),
           expiry,
           body.getVersionId());
-
     } catch (RuntimeException nativeFailure) {
       throw nativeFailure;
     } catch (Exception checked) {
       throw new CredentialCallException(checked);
+    }
+  }
+
+  // Parser messages quote the input, which here is the secret payload, so the cause is dropped.
+  private static JsonNode parseSecret(String secretData) {
+    try {
+      return JSON.readTree(secretData);
+    } catch (JsonProcessingException malformed) {
+      throw new IllegalArgumentException("Secret data is not valid JSON");
     }
   }
 
@@ -203,7 +210,7 @@ public final class AliDbCredentials extends AbstractDbCredentials {
         owned = resources.get(identity);
         if (owned == null) {
           if (resources.size() >= 128) {
-            throw new IllegalStateException("Identity resource capacity exceeded");
+            throw new ResourceExhaustedException("Identity resource capacity exceeded");
           }
           owned = new IdentityResources();
           resources.put(identity, owned);
@@ -241,7 +248,7 @@ public final class AliDbCredentials extends AbstractDbCredentials {
 
   @Override
   public SubstrateSdkException mapException(Throwable failure) {
-    return com.salesforce.multicloudj.common.exceptions.ExceptionHandler.build(
+    return ExceptionHandler.build(
         ErrorCodeMapping.getException(failure), failure);
   }
 

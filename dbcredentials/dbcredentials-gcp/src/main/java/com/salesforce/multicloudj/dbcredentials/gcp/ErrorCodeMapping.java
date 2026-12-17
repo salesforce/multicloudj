@@ -11,7 +11,7 @@ final class ErrorCodeMapping {
   static Class<? extends SubstrateSdkException> getException(Throwable failure) {
     Throwable cause = failure;
     for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
-      if (cause instanceof com.salesforce.multicloudj.common.exceptions.SubstrateSdkException sdk) {
+      if (cause instanceof SubstrateSdkException sdk) {
         return sdk.getClass();
       }
       if (cause instanceof IllegalArgumentException) {

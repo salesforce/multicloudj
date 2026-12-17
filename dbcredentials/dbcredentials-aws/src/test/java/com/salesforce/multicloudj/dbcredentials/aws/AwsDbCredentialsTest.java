@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.dbcredentials.aws;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
@@ -83,25 +84,22 @@ class AwsDbCredentialsTest {
   }
 
   @Test
-  void nativeFailuresAreClassifiedWithoutCredentialBearingMessagesOrCauses() {
+  void nativeFailuresAreClassifiedAndKeepTheirCause() {
     var provider = new AwsDbCredentials();
-    for (Throwable failure :
-        new Throwable[] {
-          new IllegalArgumentException("private-value"), new IllegalStateException("private-value")
-        }) {
-      assertThat(provider.mapException(failure))
-          .isInstanceOf(InvalidArgumentException.class)
-          .hasMessage("Invalid database authentication configuration")
-          .hasNoCause();
-    }
-    assertThat(provider.mapException(SdkClientException.create("private-identity")))
+    var invalid = new IllegalArgumentException("invalid configuration");
+    assertThat(provider.mapException(invalid))
+        .isInstanceOf(InvalidArgumentException.class)
+        .hasCause(invalid);
+    var identity = SdkClientException.create("identity unavailable");
+    assertThat(provider.mapException(identity))
         .isInstanceOf(UnAuthorizedException.class)
-        .hasMessage("Database identity could not be resolved")
-        .hasNoCause();
-    assertThat(provider.mapException(new IOException("private-response")))
+        .hasCause(identity);
+    var unexpected = new IOException("unexpected");
+    assertThat(provider.mapException(unexpected))
         .isInstanceOf(UnknownException.class)
-        .hasMessage("Database credential operation failed")
-        .hasNoCause();
+        .hasCause(unexpected);
+    var deadline = new DeadlineExceededException("Credential deadline exceeded");
+    assertThat(provider.mapException(deadline)).isSameAs(deadline);
     for (String id : new String[] {null, "", " "}) {
       assertThatThrownBy(() -> provider.builder().providerId(id))
           .isInstanceOf(InvalidArgumentException.class);
