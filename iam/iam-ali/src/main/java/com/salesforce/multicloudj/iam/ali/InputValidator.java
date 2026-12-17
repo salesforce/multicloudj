@@ -19,21 +19,32 @@ final class InputValidator {
 
   /** Returns the role name unchanged when it is 1 to 64 printable ASCII characters. */
   static String validateRoleName(String roleName) {
+    String problem = roleNameProblem(roleName);
+    if (problem != null) {
+      throw new InvalidArgumentException(problem);
+    }
+    return roleName;
+  }
+
+  /** Whether the name is a valid role name; the non-throwing form of the validator. */
+  static boolean isValidRoleName(String roleName) {
+    return roleNameProblem(roleName) == null;
+  }
+
+  private static String roleNameProblem(String roleName) {
     if (StringUtils.isBlank(roleName)) {
-      throw new InvalidArgumentException("role name is required");
+      return "role name is required";
     }
     if (roleName.length() > MAX_ROLE_NAME_LENGTH) {
-      throw new InvalidArgumentException(
-          "role name must be at most " + MAX_ROLE_NAME_LENGTH + " characters");
+      return "role name must be at most " + MAX_ROLE_NAME_LENGTH + " characters";
     }
     for (int i = 0; i < roleName.length(); i++) {
       char c = roleName.charAt(i);
       if (c < FIRST_PRINTABLE || c > LAST_PRINTABLE) {
-        throw new InvalidArgumentException(
-            "role name must contain only printable ASCII characters without whitespace");
+        return "role name must contain only printable ASCII characters without whitespace";
       }
     }
-    return roleName;
+    return null;
   }
 
   /** Returns the policy name unchanged when it matches the supported character set. */

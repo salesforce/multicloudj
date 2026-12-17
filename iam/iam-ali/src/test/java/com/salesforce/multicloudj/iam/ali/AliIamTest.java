@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -55,6 +56,7 @@ import com.aliyun.ram20150501.models.ListPolicyVersionsResponse;
 import com.aliyun.ram20150501.models.ListPolicyVersionsResponseBody;
 import com.aliyun.ram20150501.models.ListPolicyVersionsResponseBody.ListPolicyVersionsResponseBodyPolicyVersions;
 import com.aliyun.ram20150501.models.ListPolicyVersionsResponseBody.ListPolicyVersionsResponseBodyPolicyVersionsPolicyVersion;
+import com.aliyun.ram20150501.models.ListTagResourcesRequest;
 import com.aliyun.ram20150501.models.ListTagResourcesResponse;
 import com.aliyun.ram20150501.models.ListTagResourcesResponseBody;
 import com.aliyun.ram20150501.models.ListTagResourcesResponseBody.ListTagResourcesResponseBodyTagResources;
@@ -95,6 +97,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -450,42 +453,173 @@ class AliIamTest {
     }
   }
 
-  @Test
-  void deleteIdentityIssuesOneDeleteRoleForTheRole() throws Exception {
+  static Stream<String> blankRoleNames() {
+    return Stream.of(null, "", " ");
+  }
+
+  static Stream<String> roleNamesThatCannotOwnPolicies() {
+    return Stream.of("has space", "ünï", "a".repeat(65));
+  }
+
+  private static Client roleWithoutPolicies() throws Exception {
     Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenReturn(namedRole("r"));
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo());
+    when(ram.listPolicies(any())).thenReturn(ownedPoliciesPage());
+    return ram;
+  }
 
-    clientFor(ram).deleteIdentity("r", "1234567890", null);
+  @Test
+  void deleteIdentityOfARoleWithoutPoliciesChecksThemThenDeletesTheCanonicalRole()
+      throws Exception {
+    Client ram = roleWithoutPolicies();
+    when(ram.getRole(any())).thenReturn(namedRole("canonical-r"));
 
+    clientFor(ram).deleteIdentity("R", "1234567890", null);
+
+    InOrder order = inOrder(ram);
+    order.verify(ram).getRole(any());
+    order.verify(ram).listPoliciesForRole(any());
+    order.verify(ram).listPolicies(any());
     ArgumentCaptor<DeleteRoleRequest> captor = ArgumentCaptor.forClass(DeleteRoleRequest.class);
-    verify(ram).deleteRole(captor.capture());
-    assertEquals("r", captor.getValue().getRoleName());
+    order.verify(ram).deleteRole(captor.capture());
+    assertEquals("canonical-r", captor.getValue().getRoleName());
     verifyNoMoreInteractions(ram);
   }
 
   @Test
-  void deleteIdentityMapsMissingRoleAndRemainingPolicies() throws Exception {
+  void deleteIdentityMapsAMissingRoleToNotFoundWithNothingDeleted() throws Exception {
     Client ram = mock(Client.class);
-    when(ram.deleteRole(any()))
-        .thenThrow(tea("EntityNotExist.Role", 404))
-        .thenThrow(tea("DeleteConflict.Role.Policy", 409));
-
+    when(ram.getRole(any())).thenThrow(tea("EntityNotExist.Role", 404));
     IamClient client = clientFor(ram);
 
     assertThrows(
         ResourceNotFoundException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+    verify(ram, never()).listPoliciesForRole(any());
+    verify(ram, never()).deleteRole(any());
+  }
+
+  @Test
+  void aRoleThatGainedAForeignPolicyDuringDeletionIsAConflictAfterTheOwnedOnesWereRemoved()
+      throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    when(ram.deleteRole(any())).thenThrow(tea("DeleteConflict.Role.Policy", 409));
+    IamClient client = clientFor(ram);
+
     assertThrows(
         ResourceConflictException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+    verify(ram).deletePolicy(any());
+    verify(ram, times(1)).deleteRole(any());
+  }
+
+  private static Client roleWithOwnedPolicy() throws Exception {
+    Client ram = mock(Client.class);
+    String name = InlinePolicyNaming.nativeName("r", "MyPolicy");
+    when(ram.getRole(any())).thenReturn(namedRole("r"));
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo(name));
+    when(ram.listPolicies(any())).thenReturn(ownedPoliciesPage(ownedBy("r", name, "MyPolicy")));
+    when(ram.listTagResources(any())).thenReturn(markerTags(name, "r", "MyPolicy"));
+    when(ram.listEntitiesForPolicy(any())).thenReturn(noEntities());
+    when(ram.listPolicyVersions(any())).thenReturn(versions("v2", "v1"));
+    return ram;
+  }
+
+  @Test
+  void deleteIdentityRemovesOwnedPoliciesStrictlyBeforeDeletingTheRole() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+
+    clientFor(ram).deleteIdentity("r", "1234567890", null);
+
+    InOrder order = inOrder(ram);
+    order.verify(ram).getRole(any());
+    order.verify(ram).listPoliciesForRole(any());
+    order.verify(ram).listTagResources(any());
+    order.verify(ram).listPolicies(any());
+    order.verify(ram).detachPolicyFromRole(any());
+    order.verify(ram).listEntitiesForPolicy(any());
+    order.verify(ram).listPolicyVersions(any());
+    order.verify(ram).deletePolicyVersion(any());
+    order.verify(ram).deletePolicy(any());
+    order.verify(ram).deleteRole(any());
+  }
+
+  @Test
+  void aForeignAttachmentIsAConflictAndNothingIsRemovedOrDeleted() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    String owned = InlinePolicyNaming.nativeName("r", "MyPolicy");
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo(owned, "ForeignCustomPolicy"));
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        ResourceConflictException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+    verify(ram, never()).detachPolicyFromRole(any());
+    verify(ram, never()).deletePolicyVersion(any());
+    verify(ram, never()).deletePolicy(any());
+    verify(ram, never()).deleteRole(any());
+  }
+
+  @Test
+  void aDeniedTagReadIsUnauthorizedAndNothingIsRemovedOrDeleted() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    when(ram.listTagResources(any())).thenThrow(tea("NoPermission", 403));
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        UnAuthorizedException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+    verify(ram, never()).detachPolicyFromRole(any());
+    verify(ram, never()).deletePolicy(any());
+    verify(ram, never()).deleteRole(any());
+  }
+
+  @Test
+  void anOwnedPolicyStillUsedByAnotherRoleIsLeftAndTheRoleIsStillDeleted() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    when(ram.listEntitiesForPolicy(any()))
+        .thenReturn(
+            new ListEntitiesForPolicyResponse()
+                .setBody(
+                    new ListEntitiesForPolicyResponseBody()
+                        .setRoles(
+                            new ListEntitiesForPolicyResponseBodyRoles()
+                                .setRole(
+                                    List.of(
+                                        new ListEntitiesForPolicyResponseBodyRolesRole()
+                                            .setRoleName("other-role"))))));
+
+    clientFor(ram).deleteIdentity("r", "1234567890", null);
+
+    verify(ram).detachPolicyFromRole(any());
+    verify(ram, never()).deletePolicy(any());
+    verify(ram).deleteRole(any());
   }
 
   @ParameterizedTest
-  @MethodSource("invalidRoleNames")
-  void deleteIdentityRejectsInvalidRoleNamesBeforeAnyRamCall(String name) {
+  @MethodSource("blankRoleNames")
+  void deleteIdentityRejectsBlankRoleNamesBeforeAnyRamCall(String name) {
     Client ram = mock(Client.class);
 
     assertThrows(
         InvalidArgumentException.class,
         () -> clientFor(ram).deleteIdentity(name, "1234567890", null));
     verifyNoInteractions(ram);
+  }
+
+  @ParameterizedTest
+  @MethodSource("roleNamesThatCannotOwnPolicies")
+  void aRoleNameThatCannotOwnPoliciesIsDeletedDirectlyWithASingleCall(String name)
+      throws Exception {
+    Client ram = mock(Client.class);
+
+    clientFor(ram).deleteIdentity(name, "1234567890", null);
+
+    ArgumentCaptor<DeleteRoleRequest> captor = ArgumentCaptor.forClass(DeleteRoleRequest.class);
+    verify(ram).deleteRole(captor.capture());
+    assertEquals(name, captor.getValue().getRoleName());
+    verifyNoMoreInteractions(ram);
   }
 
   private static final String TENANT = "1234567890";
@@ -1097,6 +1231,21 @@ class AliIamTest {
         .setTags(new ListPoliciesResponseBodyPoliciesPolicyTags().setTag(tags));
   }
 
+  private static ListPoliciesResponseBodyPoliciesPolicy ownedBy(
+      String role, String nativeName, String policy) {
+    List<ListPoliciesResponseBodyPoliciesPolicyTagsTag> tags = new ArrayList<>();
+    for (PolicyTag tag : InlinePolicyNaming.tagsFor(role, policy)) {
+      tags.add(
+          new ListPoliciesResponseBodyPoliciesPolicyTagsTag()
+              .setTagKey(tag.key())
+              .setTagValue(tag.value()));
+    }
+    return new ListPoliciesResponseBodyPoliciesPolicy()
+        .setPolicyType("Custom")
+        .setPolicyName(nativeName)
+        .setTags(new ListPoliciesResponseBodyPoliciesPolicyTags().setTag(tags));
+  }
+
   private static ListPoliciesResponse ownedPoliciesPage(
       ListPoliciesResponseBodyPoliciesPolicy... rows) {
     return new ListPoliciesResponse()
@@ -1277,5 +1426,203 @@ class AliIamTest {
         () -> clientFor(ram).removePolicy("App-Role", "a+b", "1234567890", "cn-hangzhou"));
 
     verifyNoInteractions(ram);
+  }
+
+  private static final String ALPHA = InlinePolicyNaming.nativeName("r", "Alpha");
+  private static final String BETA = InlinePolicyNaming.nativeName("r", "Beta");
+
+  private static Client roleWithTwoOwnedPolicies(AtomicBoolean betaDetachFails) throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenReturn(namedRole("r"));
+    when(ram.listPoliciesForRole(any()))
+        .thenReturn(attachedTo(ALPHA, BETA))
+        .thenReturn(attachedTo(BETA));
+    when(ram.listPolicies(any()))
+        .thenReturn(ownedPoliciesPage(ownedBy("r", ALPHA, "Alpha"), ownedBy("r", BETA, "Beta")))
+        .thenReturn(ownedPoliciesPage(ownedBy("r", BETA, "Beta")));
+    when(ram.listTagResources(any()))
+        .thenAnswer(
+            invocation -> {
+              ListTagResourcesRequest asked = invocation.getArgument(0);
+              String policy = asked.getResourceNames().get(0);
+              return markerTags(policy, "r", policy.equals(ALPHA) ? "Alpha" : "Beta");
+            });
+    when(ram.detachPolicyFromRole(any()))
+        .thenAnswer(
+            invocation -> {
+              DetachPolicyFromRoleRequest asked = invocation.getArgument(0);
+              String policy = asked.getPolicyName();
+              if (policy.equals(BETA) && betaDetachFails.get()) {
+                throw tea("NoPermission", 403);
+              }
+              return null;
+            });
+    when(ram.listEntitiesForPolicy(any())).thenReturn(noEntities());
+    when(ram.listPolicyVersions(any())).thenReturn(versions("v1"));
+    return ram;
+  }
+
+  @Test
+  void aMidLoopFailureKeepsTheRoleAndARetryConvergesWithTheRemainingPolicy() throws Exception {
+    AtomicBoolean betaDetachFails = new AtomicBoolean(true);
+    Client ram = roleWithTwoOwnedPolicies(betaDetachFails);
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        UnAuthorizedException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+    ArgumentCaptor<DeletePolicyRequest> deleted =
+        ArgumentCaptor.forClass(DeletePolicyRequest.class);
+    verify(ram, times(1)).deletePolicy(deleted.capture());
+    assertEquals(ALPHA, deleted.getValue().getPolicyName());
+    verify(ram, never()).deleteRole(any());
+
+    betaDetachFails.set(false);
+    clearInvocations(ram);
+
+    client.deleteIdentity("r", "1234567890", null);
+
+    InOrder order = inOrder(ram);
+    order.verify(ram).getRole(any());
+    order.verify(ram).listPoliciesForRole(any());
+    order.verify(ram).listTagResources(any());
+    order.verify(ram).listPolicies(any());
+    order.verify(ram).detachPolicyFromRole(any());
+    order.verify(ram).listEntitiesForPolicy(any());
+    order.verify(ram).listTagResources(any());
+    order.verify(ram).listPolicyVersions(any());
+    ArgumentCaptor<DeletePolicyRequest> retried =
+        ArgumentCaptor.forClass(DeletePolicyRequest.class);
+    order.verify(ram).deletePolicy(retried.capture());
+    order.verify(ram).deleteRole(any());
+    assertEquals(BETA, retried.getValue().getPolicyName());
+    verify(ram, times(1)).deletePolicy(any());
+  }
+
+  @Test
+  void aPolicyWithOurPrefixButForeignOrMissingTagsIsAConflictWithNothingTouched()
+      throws Exception {
+    List<ListTagResourcesResponse> tagReads =
+        List.of(
+            markerTags(ALPHA, "other-role", "Alpha"),
+            new ListTagResourcesResponse().setBody(new ListTagResourcesResponseBody()));
+    for (ListTagResourcesResponse tags : tagReads) {
+      Client ram = mock(Client.class);
+      when(ram.getRole(any())).thenReturn(namedRole("r"));
+      when(ram.listPoliciesForRole(any())).thenReturn(attachedTo(ALPHA));
+      when(ram.listTagResources(any())).thenReturn(tags);
+      IamClient client = clientFor(ram);
+
+      assertThrows(
+          ResourceConflictException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+      verify(ram, never()).detachPolicyFromRole(any());
+      verify(ram, never()).deletePolicyVersion(any());
+      verify(ram, never()).deletePolicy(any());
+      verify(ram, never()).deleteRole(any());
+    }
+  }
+
+  @Test
+  void anOwnedPolicyThatIsNotAttachedIsRemovedBeforeTheRoleIsDeleted() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo());
+    when(ram.detachPolicyFromRole(any())).thenThrow(tea("EntityNotExist.Role.Policy", 404));
+
+    clientFor(ram).deleteIdentity("r", "1234567890", null);
+
+    InOrder order = inOrder(ram);
+    order.verify(ram).listPoliciesForRole(any());
+    order.verify(ram).listPolicies(any());
+    order.verify(ram).detachPolicyFromRole(any());
+    order.verify(ram).deletePolicy(any());
+    order.verify(ram).deleteRole(any());
+  }
+
+  @Test
+  void anOrphanLeftByAFailedDeletionIsRemovedOnRetry() throws Exception {
+    String name = InlinePolicyNaming.nativeName("r", "MyPolicy");
+    Client ram = roleWithOwnedPolicy();
+    when(ram.deletePolicy(any()))
+        .thenThrow(tea("NoPermission", 403))
+        .thenReturn(null);
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo(name)).thenReturn(attachedTo());
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        UnAuthorizedException.class, () -> client.deleteIdentity("r", "1234567890", null));
+    verify(ram, never()).deleteRole(any());
+    clearInvocations(ram);
+    when(ram.detachPolicyFromRole(any())).thenThrow(tea("EntityNotExist.Role.Policy", 404));
+
+    client.deleteIdentity("r", "1234567890", null);
+
+    InOrder order = inOrder(ram);
+    order.verify(ram).listPoliciesForRole(any());
+    order.verify(ram).listPolicies(any());
+    order.verify(ram).detachPolicyFromRole(any());
+    order.verify(ram).deletePolicy(any());
+    order.verify(ram).deleteRole(any());
+  }
+
+  @Test
+  void aFailedEnumerationOfOwnedPoliciesChangesNothingAndNeverDeletesTheRole() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    when(ram.listPolicies(any())).thenThrow(tea("NoPermission", 403));
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        UnAuthorizedException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+    verify(ram, never()).detachPolicyFromRole(any());
+    verify(ram, never()).deletePolicy(any());
+    verify(ram, never()).deleteRole(any());
+  }
+
+  @Test
+  void aForeignAttachmentNeedsNoEnumerationAndRemovesNothing() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo("ForeignCustomPolicy"));
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        ResourceConflictException.class, () -> client.deleteIdentity("r", "1234567890", null));
+
+    verify(ram, never()).listPolicies(any());
+    verify(ram, never()).detachPolicyFromRole(any());
+    verify(ram, never()).deleteRole(any());
+  }
+
+  @Test
+  void anAttachedOwnedPolicyThatEnumerationAlsoFindsIsRemovedOnce() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+
+    clientFor(ram).deleteIdentity("r", "1234567890", null);
+
+    verify(ram, times(1)).deletePolicy(any());
+    verify(ram, times(1)).detachPolicyFromRole(any());
+  }
+
+  @Test
+  void anEnumeratedPolicyAttachedToAnotherRoleIsLeftAndTheRoleIsStillDeleted() throws Exception {
+    Client ram = roleWithOwnedPolicy();
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo());
+    when(ram.detachPolicyFromRole(any())).thenThrow(tea("EntityNotExist.Role.Policy", 404));
+    when(ram.listEntitiesForPolicy(any()))
+        .thenReturn(
+            new ListEntitiesForPolicyResponse()
+                .setBody(
+                    new ListEntitiesForPolicyResponseBody()
+                        .setRoles(
+                            new ListEntitiesForPolicyResponseBodyRoles()
+                                .setRole(
+                                    List.of(
+                                        new ListEntitiesForPolicyResponseBodyRolesRole()
+                                            .setRoleName("other-role"))))));
+
+    clientFor(ram).deleteIdentity("r", "1234567890", null);
+
+    verify(ram, never()).deletePolicy(any());
+    verify(ram).deleteRole(any());
   }
 }

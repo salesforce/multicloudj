@@ -185,9 +185,19 @@ public class AliIam extends AbstractIam {
     policies.remove(request);
   }
 
+  /**
+   * Removes the emulated inline policies of the role, then deletes the role. When any other policy
+   * is attached, the call fails with a conflict before anything is removed, so the role keeps its
+   * inline policies. A role name that cannot belong to an emulated policy is deleted directly.
+   */
   @Override
   protected void doDeleteIdentity(DeleteIdentityRequest request) {
-    gateway.deleteRole(InputValidator.validateRoleName(request.getIdentityName()));
+    String identityName = request.getIdentityName();
+    if (!InputValidator.isValidRoleName(identityName)) {
+      gateway.deleteRole(identityName);
+      return;
+    }
+    gateway.deleteRole(policies.deleteOwnedPolicies(identityName));
   }
 
   @Override
