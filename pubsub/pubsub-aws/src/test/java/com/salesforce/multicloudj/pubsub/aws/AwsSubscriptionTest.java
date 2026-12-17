@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -132,6 +133,61 @@ public class AwsSubscriptionTest {
       sqsClientUtil.verify(
           () -> SqsClientUtil.buildSqsClient(eq("us-east-1"), any(), any(), same(retryConfig)));
     }
+  }
+
+  @Test
+  void testIsRetryableForTransientErrors() {
+    subscription = builder.build();
+
+    assertTrue(subscription.isRetryable(sqsServiceException("ThrottlingException", 400)));
+    assertTrue(subscription.isRetryable(sqsServiceException("ServiceUnavailable", 503)));
+    assertTrue(subscription.isRetryable(SdkClientException.create("connection reset")));
+    assertTrue(
+        subscription.isRetryable(
+            subscription.mapException(sqsServiceException("ServiceUnavailable", 503))));
+  }
+
+  @Test
+  void testIsRetryableForPermanentErrors() {
+    subscription = builder.build();
+
+    assertFalse(subscription.isRetryable(sqsServiceException("AccessDenied", 403)));
+    assertFalse(subscription.isRetryable(sqsServiceException("QueueDoesNotExist", 400)));
+    assertFalse(subscription.isRetryable(new RuntimeException("unclassified")));
+    assertFalse(subscription.isRetryable(null));
+  }
+
+  @Test
+  @Timeout(10)
+  void testTransientReceiveErrorIsThrownAndNextReceiveRecovers() throws Exception {
+    subscription = builder.build();
+    AwsServiceException unavailable = sqsServiceException("ServiceUnavailable", 503);
+    when(mockSqsClient.receiveMessage(any(ReceiveMessageRequest.class)))
+        .thenThrow(unavailable)
+        .thenReturn(
+            ReceiveMessageResponse.builder()
+                .messages(
+                    software.amazon.awssdk.services.sqs.model.Message.builder()
+                        .body("payload")
+                        .messageId("id-1")
+                        .receiptHandle("receipt-1")
+                        .build())
+                .build());
+
+    AwsServiceException thrown = assertThrows(AwsServiceException.class, subscription::receive);
+    assertTrue(subscription.isRetryable(thrown));
+
+    Message message = subscription.receive();
+
+    assertEquals("payload", new String(message.getBody(), StandardCharsets.UTF_8));
+    subscription.close();
+  }
+
+  private static AwsServiceException sqsServiceException(String errorCode, int statusCode) {
+    return AwsServiceException.builder()
+        .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).build())
+        .statusCode(statusCode)
+        .build();
   }
 
   @Test

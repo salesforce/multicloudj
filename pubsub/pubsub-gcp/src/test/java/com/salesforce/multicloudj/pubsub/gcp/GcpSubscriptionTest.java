@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -60,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -940,11 +942,69 @@ public class GcpSubscriptionTest {
     when(deadlineStatusCode.getCode()).thenReturn(StatusCode.Code.DEADLINE_EXCEEDED);
     assertTrue(subscription.isRetryable(deadlineException));
 
-    ApiException unavailableException = mock(ApiException.class);
-    StatusCode unavailableStatusCode = mock(StatusCode.class);
-    when(unavailableException.getStatusCode()).thenReturn(unavailableStatusCode);
-    when(unavailableStatusCode.getCode()).thenReturn(StatusCode.Code.UNAVAILABLE);
-    assertFalse(subscription.isRetryable(unavailableException));
+    assertFalse(subscription.isRetryable(apiException(StatusCode.Code.UNAVAILABLE, false)));
+  }
+
+  @Test
+  void testIsRetryableWhenGaxMarksErrorRetryable() {
+    ApiException unavailable = apiException(StatusCode.Code.UNAVAILABLE, true);
+
+    assertTrue(subscription.isRetryable(unavailable));
+    assertTrue(subscription.isRetryable(new RuntimeException("wrapped", unavailable)));
+    assertTrue(subscription.isRetryable(subscription.mapException(unavailable)));
+    assertFalse(
+        subscription.isRetryable(apiException(StatusCode.Code.PERMISSION_DENIED, false)));
+  }
+
+  @Test
+  void testIsRetryableForCodesOutsidePullRetryableCodes() {
+    ApiException resourceExhausted = apiException(StatusCode.Code.RESOURCE_EXHAUSTED, false);
+    ApiException deadlineExceeded = apiException(StatusCode.Code.DEADLINE_EXCEEDED, false);
+
+    assertTrue(subscription.isRetryable(resourceExhausted));
+    assertTrue(subscription.isRetryable(subscription.mapException(resourceExhausted)));
+    assertTrue(subscription.mapException(resourceExhausted).isRetryable());
+    assertTrue(subscription.isRetryable(deadlineExceeded));
+    assertTrue(subscription.isRetryable(subscription.mapException(deadlineExceeded)));
+    assertTrue(subscription.mapException(deadlineExceeded).isRetryable());
+  }
+
+  @Test
+  @Timeout(10)
+  void testTransientPullErrorIsThrownAndNextReceiveRecovers() throws Exception {
+    UnaryCallable<PullRequest, PullResponse> mockCallable = mock(UnaryCallable.class);
+    when(mockSubscriptionAdminClient.pullCallable()).thenReturn(mockCallable);
+    ApiException unavailable = apiException(StatusCode.Code.UNAVAILABLE, true);
+    when(mockCallable.call(any(PullRequest.class)))
+        .thenThrow(unavailable)
+        .thenReturn(
+            PullResponse.newBuilder()
+                .addReceivedMessages(
+                    ReceivedMessage.newBuilder()
+                        .setAckId("ack-1")
+                        .setMessage(
+                            PubsubMessage.newBuilder()
+                                .setMessageId("id-1")
+                                .setData(ByteString.copyFromUtf8("payload")))
+                        .build())
+                .build());
+
+    ApiException thrown = assertThrows(ApiException.class, subscription::receive);
+    assertSame(unavailable, thrown);
+
+    Message message = subscription.receive();
+
+    assertEquals("payload", new String(message.getBody()));
+    subscription.close();
+  }
+
+  private static ApiException apiException(StatusCode.Code code, boolean retryable) {
+    ApiException exception = mock(ApiException.class);
+    StatusCode statusCode = mock(StatusCode.class);
+    when(exception.getStatusCode()).thenReturn(statusCode);
+    when(statusCode.getCode()).thenReturn(code);
+    lenient().when(exception.isRetryable()).thenReturn(retryable);
+    return exception;
   }
 
   @Test

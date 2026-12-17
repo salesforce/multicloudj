@@ -502,8 +502,7 @@ public class AwsSubscription extends AbstractSubscription<AwsSubscription> {
 
   @Override
   public boolean isRetryable(Throwable error) {
-    // The AWS client handles retries
-    return false;
+    return Boolean.TRUE.equals(AwsRetryClassifier.classify(error));
   }
 
   @Override

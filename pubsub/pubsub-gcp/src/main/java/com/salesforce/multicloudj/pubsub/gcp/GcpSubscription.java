@@ -228,13 +228,32 @@ public class GcpSubscription extends AbstractSubscription<GcpSubscription> {
 
   @Override
   public boolean isRetryable(Throwable error) {
-    if (error instanceof ApiException) {
-      ApiException apiException = (ApiException) error;
+    // The default pull retry codes (UNKNOWN, ABORTED, UNAVAILABLE, INTERNAL) exclude
+    // DEADLINE_EXCEEDED and RESOURCE_EXHAUSTED, so gax reports them as non-retryable even though
+    // both are transient and the caller can retry on the same subscription.
+    ApiException apiException = findApiException(error);
+    if (apiException != null) {
       StatusCode.Code code = apiException.getStatusCode().getCode();
-      return code == StatusCode.Code.DEADLINE_EXCEEDED;
+      if (code == StatusCode.Code.DEADLINE_EXCEEDED
+          || code == StatusCode.Code.RESOURCE_EXHAUSTED) {
+        return true;
+      }
     }
+    // Errors that gax marks retryable (for example UNAVAILABLE on pull) are still transient after
+    // the call's own retries run out, so the caller can retry on the same subscription.
+    return Boolean.TRUE.equals(GcpRetryClassifier.classify(error));
+  }
 
-    return false;
+  // The client layer hands callers the mapped exception with the gax exception as its cause.
+  private static ApiException findApiException(Throwable error) {
+    Throwable current = error;
+    for (int depth = 0; current != null && depth < 5; depth++) {
+      if (current instanceof ApiException) {
+        return (ApiException) current;
+      }
+      current = current.getCause();
+    }
+    return null;
   }
 
   @Override
@@ -254,7 +273,10 @@ public class GcpSubscription extends AbstractSubscription<GcpSubscription> {
     if (t instanceof ApiException) {
       exceptionClass = CommonErrorCodeMapping.getException((ApiException) t);
     }
-    return ExceptionHandler.build(exceptionClass, t, GcpRetryClassifier.classify(t));
+    // Keeps the mapped exception's isRetryable() in line with this subscription's isRetryable(),
+    // which also treats DEADLINE_EXCEEDED and RESOURCE_EXHAUSTED on pull as transient.
+    Boolean retryable = isRetryable(t) ? Boolean.TRUE : GcpRetryClassifier.classify(t);
+    return ExceptionHandler.build(exceptionClass, t, retryable);
   }
 
   @Override
