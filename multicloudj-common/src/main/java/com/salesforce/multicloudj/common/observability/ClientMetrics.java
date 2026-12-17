@@ -1,5 +1,6 @@
 package com.salesforce.multicloudj.common.observability;
 
+import com.google.errorprone.annotations.MustBeClosed;
 import com.salesforce.multicloudj.common.exceptions.BatchOperationException;
 import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
 import com.salesforce.multicloudj.common.exceptions.FailedPreconditionException;
@@ -248,6 +249,7 @@ public final class ClientMetrics {
    * @param serviceIdOverride the caller's service ID for this call, or {@code null}
    * @return the scope to close when the synchronous part of the operation ends
    */
+  @MustBeClosed
   public Scope enterCall(String operation, String serviceIdOverride) {
     if (!enabled) {
       return Scope.noop();
