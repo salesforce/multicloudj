@@ -26,12 +26,22 @@ import java.util.List;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import org.slf4j.LoggerFactory;
 
 class StsClientMetricsTest {
+  // SLF4J discovers its provider through ServiceLoader the first time a logger is created. Bind
+  // it before any test statically mocks ServiceLoader, otherwise that lookup returns null and
+  // logging, including ClientMetrics initialization, fails for the rest of the JVM.
+  @BeforeAll
+  static void bindLoggingBeforeServiceLoaderIsMocked() {
+    LoggerFactory.getILoggerFactory();
+  }
+
 
   @RegisterExtension static final OpenTelemetryExtension otel = OpenTelemetryExtension.create();
 
