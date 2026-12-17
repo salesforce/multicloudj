@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
+import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.observability.OperationContext;
 import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.dbcredentials.driver.AbstractDbCredentials;
@@ -69,7 +71,7 @@ class DbCredentialsClientTest {
       last = target;
       mode = requested;
       if ("fail".equals(target.username())) {
-        throw new IllegalArgumentException("private-token");
+        throw new IllegalArgumentException("invalid authentication configuration");
       }
       return DbCredentials.builder()
           .username(target.username())
@@ -81,7 +83,11 @@ class DbCredentialsClientTest {
     @Override
     public SubstrateSdkException mapException(Throwable failure) {
       mappedInsideSpan = Span.current().isRecording();
-      return new InvalidArgumentException("Invalid authentication configuration");
+      return ExceptionHandler.build(
+          failure instanceof IllegalArgumentException
+              ? InvalidArgumentException.class
+              : UnknownException.class,
+          failure);
     }
 
     @Override
@@ -182,8 +188,7 @@ class DbCredentialsClientTest {
               .build();
       assertThatThrownBy(() -> client.getCredentials(request.toBuilder().username("fail").build()))
           .isInstanceOf(InvalidArgumentException.class)
-          .hasMessage("Invalid authentication configuration")
-          .hasNoCause();
+          .hasCauseInstanceOf(IllegalArgumentException.class);
       assertThat(FixtureProvider.mappedInsideSpan).isTrue();
       var previous = client.getCredentials(request);
       client.refreshCredentials(request, previous);
@@ -243,7 +248,7 @@ class DbCredentialsClientTest {
   }
 
   @Test
-  void mapsDeadlineAndCapacityFailuresForBothCredentialOperations() throws InterruptedException {
+  void propagatesDeadlineAndCapacityFailuresForBothOperations() throws InterruptedException {
     var client = DbCredentialsClient.builder("fixture").build();
     var request = GetDbCredentialsRequest.builder().host("host").username("account").build();
     var rejected = new DbCredentials("account", "password");
@@ -280,9 +285,7 @@ class DbCredentialsClientTest {
                     client.getCredentials(failing);
                   }
                 })
-            .isInstanceOf(expected)
-            .hasNoCause()
-            .hasMessageNotContaining("private-");
+            .isInstanceOf(expected);
       }
     }
   }

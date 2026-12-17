@@ -326,6 +326,50 @@ class CredentialCacheTest {
   }
 
   @Test
+  void ownerErrorCompletesTheSharedRefreshForWaiters() throws Exception {
+    var cache = new CredentialCache(Clock.systemUTC());
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var waiterThread = new AtomicReference<Thread>();
+    var workers = Executors.newFixedThreadPool(2);
+    var failure = new LinkageError("loader failed");
+    try {
+      var owner =
+          workers.submit(
+              () ->
+                  cache.resolve(
+                      "secret",
+                      context(),
+                      RefreshMode.CACHED,
+                      () -> {
+                        entered.countDown();
+                        awaitRelease(release);
+                        throw failure;
+                      }));
+      assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+      var waiter =
+          workers.submit(
+              () -> {
+                waiterThread.set(Thread.currentThread());
+                return cache.resolve(
+                    "secret",
+                    context(),
+                    RefreshMode.CACHED,
+                    () -> {
+                      throw new AssertionError("A waiter must observe the owner's failure");
+                    });
+              });
+      awaitJoined(waiterThread);
+      release.countDown();
+      assertThatThrownBy(() -> owner.get(2, TimeUnit.SECONDS)).hasCause(failure);
+      assertThatThrownBy(() -> waiter.get(2, TimeUnit.SECONDS)).hasCause(failure);
+    } finally {
+      release.countDown();
+      workers.shutdownNow();
+    }
+  }
+
+  @Test
   void waiterRetriesAnOwnersDeadlineFailureUsingItsOwnRemainingBudget() throws Exception {
     var cache = new CredentialCache(Clock.systemUTC());
     var entered = new CountDownLatch(1);
