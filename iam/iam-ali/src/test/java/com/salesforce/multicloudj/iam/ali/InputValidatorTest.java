@@ -1,5 +1,6 @@
 package com.salesforce.multicloudj.iam.ali;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -100,5 +101,75 @@ class InputValidatorTest {
     assertEquals(
         "policy name must be 1 to 111 characters from A-Z, a-z, 0-9, '_', '.', '@' and '-'",
         e.getMessage());
+  }
+
+  @Test
+  void validateDocumentSizeAcceptsLimit() {
+    assertDoesNotThrow(() -> InputValidator.validateDocumentSize("a".repeat(6144)));
+    assertDoesNotThrow(() -> InputValidator.validateDocumentSize(""));
+  }
+
+  @Test
+  void validateDocumentSizeRejectsOneByteOverLimit() {
+    assertThrows(
+        InvalidArgumentException.class,
+        () -> InputValidator.validateDocumentSize("a".repeat(6145)));
+  }
+
+  @Test
+  void validateDocumentSizeCountsUtf8BytesNotCharacters() {
+    String twoByteAtLimit = "é".repeat(3072);
+    String threeByteOverLimit = "中".repeat(2049);
+
+    assertDoesNotThrow(() -> InputValidator.validateDocumentSize(twoByteAtLimit));
+    String overLimit = twoByteAtLimit + "a";
+    assertThrows(
+        InvalidArgumentException.class, () -> InputValidator.validateDocumentSize(overLimit));
+    assertThrows(
+        InvalidArgumentException.class,
+        () -> InputValidator.validateDocumentSize(threeByteOverLimit));
+  }
+
+  @Test
+  void validateDocumentSizeRejectsNullAndNeverEchoesDocument() {
+    assertThrows(InvalidArgumentException.class, () -> InputValidator.validateDocumentSize(null));
+    String document = "secret-document-" + "a".repeat(6144);
+    InvalidArgumentException e =
+        assertThrows(
+            InvalidArgumentException.class, () -> InputValidator.validateDocumentSize(document));
+    assertFalse(e.getMessage().contains("secret-document"));
+  }
+
+  @Test
+  void selectRoleNameUsesWhicheverIsPresent() {
+    assertEquals("r1", InputValidator.selectRoleName("r1", null));
+    assertEquals("r1", InputValidator.selectRoleName("r1", ""));
+    assertEquals("r1", InputValidator.selectRoleName(null, "r1"));
+    assertEquals("r1", InputValidator.selectRoleName("  ", "r1"));
+  }
+
+  @Test
+  void selectRoleNameAcceptsEqualNames() {
+    assertEquals("r1", InputValidator.selectRoleName("r1", "r1"));
+  }
+
+  @Test
+  void selectRoleNameRejectsDifferentNamesIncludingCaseVariants() {
+    assertThrows(InvalidArgumentException.class, () -> InputValidator.selectRoleName("r1", "r2"));
+    assertThrows(InvalidArgumentException.class, () -> InputValidator.selectRoleName("r1", "R1"));
+  }
+
+  @Test
+  void selectRoleNameRejectsBothBlankOrNull() {
+    assertThrows(InvalidArgumentException.class, () -> InputValidator.selectRoleName(null, null));
+    assertThrows(InvalidArgumentException.class, () -> InputValidator.selectRoleName("", " "));
+  }
+
+  @Test
+  void selectRoleNameValidatesTheChosenName() {
+    assertThrows(
+        InvalidArgumentException.class, () -> InputValidator.selectRoleName("bad name", null));
+    assertThrows(
+        InvalidArgumentException.class, () -> InputValidator.selectRoleName(null, "a".repeat(65)));
   }
 }

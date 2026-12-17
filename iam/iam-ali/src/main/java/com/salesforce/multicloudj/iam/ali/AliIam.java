@@ -8,7 +8,6 @@ import com.salesforce.multicloudj.common.ali.AliConstants;
 import com.salesforce.multicloudj.common.ali.AliRetryClassifier;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
-import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
 import com.salesforce.multicloudj.iam.model.AttachInlinePolicyRequest;
@@ -35,12 +34,14 @@ public class AliIam extends AbstractIam {
 
   private final Client ramClient;
   private final RamGateway gateway;
+  private final InlinePolicyService policies;
 
   /** Constructor used by ServiceLoader; the instance is only good for {@link #builder()}. */
   public AliIam() {
     super(new Builder());
     this.ramClient = null;
     this.gateway = null;
+    this.policies = null;
   }
 
   public AliIam(Builder builder) {
@@ -48,6 +49,7 @@ public class AliIam extends AbstractIam {
     this.ramClient =
         builder.ramClient != null ? builder.ramClient : RamClientFactory.create(builder);
     this.gateway = new RamGateway(ramClient);
+    this.policies = new InlinePolicyService(gateway, new OwnershipReader(gateway));
   }
 
   Client getRamClient() {
@@ -165,22 +167,22 @@ public class AliIam extends AbstractIam {
 
   @Override
   protected void doAttachInlinePolicy(AttachInlinePolicyRequest request) {
-    throw notYetImplemented("attachInlinePolicy");
+    policies.attach(request);
   }
 
   @Override
   protected String doGetInlinePolicyDetails(GetInlinePolicyDetailsRequest request) {
-    throw notYetImplemented("getInlinePolicyDetails");
+    return policies.getDetails(request);
   }
 
   @Override
   protected List<String> doGetAttachedPolicies(GetAttachedPoliciesRequest request) {
-    throw notYetImplemented("getAttachedPolicies");
+    return policies.listAttached(request);
   }
 
   @Override
   protected void doRemovePolicy(RemovePolicyRequest request) {
-    throw notYetImplemented("removePolicy");
+    policies.remove(request);
   }
 
   @Override
@@ -192,10 +194,6 @@ public class AliIam extends AbstractIam {
   protected String doGetIdentity(GetIdentityRequest request) {
     String roleName = InputValidator.validateRoleName(request.getIdentityName());
     return requireArn(gateway.getRole(roleName).getArn());
-  }
-
-  private static UnSupportedOperationException notYetImplemented(String operation) {
-    return new UnSupportedOperationException(operation + " is not yet implemented");
   }
 
   /**

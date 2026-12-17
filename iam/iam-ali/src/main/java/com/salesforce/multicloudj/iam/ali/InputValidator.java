@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.iam.ali;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 
@@ -8,6 +9,7 @@ import org.apache.commons.lang3.StringUtils;
 final class InputValidator {
 
   static final int MAX_ROLE_NAME_LENGTH = 64;
+  static final int MAX_DOCUMENT_BYTES = 6144;
 
   private static final Pattern POLICY_NAME = Pattern.compile("^[A-Za-z0-9_.@-]{1,111}$");
   private static final char FIRST_PRINTABLE = '!';
@@ -46,5 +48,33 @@ final class InputValidator {
   /** Whether the name is a supported policy name; the non-throwing form of the validator. */
   static boolean isValidPolicyName(String policyName) {
     return policyName != null && POLICY_NAME.matcher(policyName).matches();
+  }
+
+  /** Rejects a translated policy document larger than the RAM limit, measured in UTF-8 bytes. */
+  static void validateDocumentSize(String document) {
+    if (document == null) {
+      throw new InvalidArgumentException("policy document is required");
+    }
+    if (document.getBytes(StandardCharsets.UTF_8).length > MAX_DOCUMENT_BYTES) {
+      throw new InvalidArgumentException(
+          "policy document must be at most " + MAX_DOCUMENT_BYTES + " bytes");
+    }
+  }
+
+  /**
+   * Chooses the role named by a request that carries both {@code roleName} and {@code
+   * identityName}: the one that is non-blank, which must agree when both are. The result is
+   * validated as a role name.
+   */
+  static String selectRoleName(String roleName, String identityName) {
+    boolean hasRole = StringUtils.isNotBlank(roleName);
+    boolean hasIdentity = StringUtils.isNotBlank(identityName);
+    if (!hasRole && !hasIdentity) {
+      throw new InvalidArgumentException("roleName or identityName is required");
+    }
+    if (hasRole && hasIdentity && !roleName.equals(identityName)) {
+      throw new InvalidArgumentException("roleName and identityName must refer to the same role");
+    }
+    return validateRoleName(hasRole ? roleName : identityName);
   }
 }

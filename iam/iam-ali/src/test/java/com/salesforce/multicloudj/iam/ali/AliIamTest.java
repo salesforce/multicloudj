@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -18,15 +19,45 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.aliyun.ram20150501.Client;
+import com.aliyun.ram20150501.models.AttachPolicyToRoleRequest;
+import com.aliyun.ram20150501.models.CreatePolicyRequest;
 import com.aliyun.ram20150501.models.CreateRoleRequest;
 import com.aliyun.ram20150501.models.CreateRoleResponse;
 import com.aliyun.ram20150501.models.CreateRoleResponseBody;
 import com.aliyun.ram20150501.models.CreateRoleResponseBody.CreateRoleResponseBodyRole;
+import com.aliyun.ram20150501.models.DeletePolicyRequest;
+import com.aliyun.ram20150501.models.DeletePolicyVersionRequest;
 import com.aliyun.ram20150501.models.DeleteRoleRequest;
+import com.aliyun.ram20150501.models.DetachPolicyFromRoleRequest;
+import com.aliyun.ram20150501.models.GetPolicyResponse;
+import com.aliyun.ram20150501.models.GetPolicyResponseBody;
+import com.aliyun.ram20150501.models.GetPolicyResponseBody.GetPolicyResponseBodyDefaultPolicyVersion;
+import com.aliyun.ram20150501.models.GetPolicyResponseBody.GetPolicyResponseBodyPolicy;
 import com.aliyun.ram20150501.models.GetRoleRequest;
 import com.aliyun.ram20150501.models.GetRoleResponse;
 import com.aliyun.ram20150501.models.GetRoleResponseBody;
 import com.aliyun.ram20150501.models.GetRoleResponseBody.GetRoleResponseBodyRole;
+import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponse;
+import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody;
+import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody.ListEntitiesForPolicyResponseBodyRoles;
+import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody.ListEntitiesForPolicyResponseBodyRolesRole;
+import com.aliyun.ram20150501.models.ListPoliciesForRoleResponse;
+import com.aliyun.ram20150501.models.ListPoliciesForRoleResponseBody;
+import com.aliyun.ram20150501.models.ListPoliciesForRoleResponseBody.ListPoliciesForRoleResponseBodyPolicies;
+import com.aliyun.ram20150501.models.ListPoliciesForRoleResponseBody.ListPoliciesForRoleResponseBodyPoliciesPolicy;
+import com.aliyun.ram20150501.models.ListPoliciesResponse;
+import com.aliyun.ram20150501.models.ListPoliciesResponseBody;
+import com.aliyun.ram20150501.models.ListPoliciesResponseBody.ListPoliciesResponseBodyPolicies;
+import com.aliyun.ram20150501.models.ListPoliciesResponseBody.ListPoliciesResponseBodyPoliciesPolicy;
+import com.aliyun.ram20150501.models.ListPoliciesResponseBody.ListPoliciesResponseBodyPoliciesPolicyTags;
+import com.aliyun.ram20150501.models.ListPoliciesResponseBody.ListPoliciesResponseBodyPoliciesPolicyTagsTag;
+import com.aliyun.ram20150501.models.ListPolicyVersionsResponse;
+import com.aliyun.ram20150501.models.ListPolicyVersionsResponseBody;
+import com.aliyun.ram20150501.models.ListPolicyVersionsResponseBody.ListPolicyVersionsResponseBodyPolicyVersions;
+import com.aliyun.ram20150501.models.ListPolicyVersionsResponseBody.ListPolicyVersionsResponseBodyPolicyVersionsPolicyVersion;
+import com.aliyun.ram20150501.models.ListTagResourcesResponse;
+import com.aliyun.ram20150501.models.ListTagResourcesResponseBody;
+import com.aliyun.ram20150501.models.ListTagResourcesResponseBody.ListTagResourcesResponseBodyTagResources;
 import com.aliyun.ram20150501.models.UpdateRoleRequest;
 import com.aliyun.tea.TeaException;
 import com.aliyun.tea.TeaRetryableException;
@@ -40,9 +71,17 @@ import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.iam.ali.InlinePolicyNaming.PolicyTag;
 import com.salesforce.multicloudj.iam.client.IamClient;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
+import com.salesforce.multicloudj.iam.model.Action;
+import com.salesforce.multicloudj.iam.model.AttachInlinePolicyRequest;
 import com.salesforce.multicloudj.iam.model.CreateOptions;
+import com.salesforce.multicloudj.iam.model.Effect;
+import com.salesforce.multicloudj.iam.model.GetAttachedPoliciesRequest;
+import com.salesforce.multicloudj.iam.model.GetInlinePolicyDetailsRequest;
+import com.salesforce.multicloudj.iam.model.PolicyDocument;
+import com.salesforce.multicloudj.iam.model.Statement;
 import com.salesforce.multicloudj.iam.model.TrustConfiguration;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
@@ -51,6 +90,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
@@ -63,6 +103,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 class AliIamTest {
 
@@ -810,5 +851,431 @@ class AliIamTest {
     ArgumentCaptor<UpdateRoleRequest> captor = ArgumentCaptor.forClass(UpdateRoleRequest.class);
     verify(ram).updateRole(captor.capture());
     return captor.getValue();
+  }
+
+  private static AttachInlinePolicyRequest attachRequest() {
+    PolicyDocument document =
+        PolicyDocument.builder()
+            .name("MyPolicy")
+            .statement(
+                Statement.builder()
+                    .effect(Effect.ALLOW)
+                    .action(Action.of("storage:GetObject"))
+                    .resource("storage://bucket/*")
+                    .build())
+            .build();
+    return AttachInlinePolicyRequest.builder()
+        .identityName("App-Role")
+        .policyDocument(document)
+        .tenantId("1234567890")
+        .region("cn-hangzhou")
+        .build();
+  }
+
+  private static Client clientForAttach() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any()))
+        .thenReturn(
+            new GetRoleResponse()
+                .setBody(
+                    new GetRoleResponseBody()
+                        .setRole(new GetRoleResponseBodyRole().setRoleName("app-role"))));
+    when(ram.getPolicy(any())).thenThrow(tea("EntityNotExist.Policy", 404));
+    return ram;
+  }
+
+  @Test
+  void attachInlinePolicyCreatesAnOwnedTaggedPolicyAndAttachesItToTheCanonicalRole()
+      throws Exception {
+    Client ram = clientForAttach();
+
+    clientFor(ram).attachInlinePolicy(attachRequest());
+
+    ArgumentCaptor<CreatePolicyRequest> created =
+        ArgumentCaptor.forClass(CreatePolicyRequest.class);
+    verify(ram).createPolicy(created.capture());
+    String expectedName = InlinePolicyNaming.nativeName("app-role", "MyPolicy");
+    assertEquals(expectedName, created.getValue().getPolicyName());
+    assertEquals(3, created.getValue().getTag().size());
+    ArgumentCaptor<AttachPolicyToRoleRequest> attached =
+        ArgumentCaptor.forClass(AttachPolicyToRoleRequest.class);
+    verify(ram).attachPolicyToRole(attached.capture());
+    assertEquals("app-role", attached.getValue().getRoleName());
+    assertEquals(expectedName, attached.getValue().getPolicyName());
+    assertEquals("Custom", attached.getValue().getPolicyType());
+  }
+
+  @Test
+  void aFullRoleSurfacesAsResourceExhaustedAndRollsBackTheNewPolicyWithoutCascade()
+      throws Exception {
+    Client ram = clientForAttach();
+    when(ram.attachPolicyToRole(any())).thenThrow(tea("LimitExceeded.Role.Policy", 409));
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        ResourceExhaustedException.class, () -> client.attachInlinePolicy(attachRequest()));
+
+    ArgumentCaptor<DeletePolicyRequest> deleted =
+        ArgumentCaptor.forClass(DeletePolicyRequest.class);
+    verify(ram).deletePolicy(deleted.capture());
+    assertEquals(false, deleted.getValue().getCascadingDelete());
+  }
+
+  @Test
+  void attachInlinePolicyForAMissingRoleIsNotFoundAndCreatesNothing() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenThrow(tea("EntityNotExist.Role", 404));
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        ResourceNotFoundException.class, () -> client.attachInlinePolicy(attachRequest()));
+
+    verify(ram, never()).createPolicy(any());
+    verify(ram, never()).attachPolicyToRole(any());
+  }
+
+  private static final String STORED_DOCUMENT = "{ \"Version\": \"1\",\n \"Statement\": [] }";
+
+  private static GetRoleResponse namedRole(String name) {
+    return new GetRoleResponse()
+        .setBody(
+            new GetRoleResponseBody().setRole(new GetRoleResponseBodyRole().setRoleName(name)));
+  }
+
+  private static GetPolicyResponse customPolicy(String nativeName) {
+    return new GetPolicyResponse()
+        .setBody(
+            new GetPolicyResponseBody()
+                .setPolicy(
+                    new GetPolicyResponseBodyPolicy()
+                        .setPolicyType("Custom")
+                        .setPolicyName(nativeName))
+                .setDefaultPolicyVersion(
+                    new GetPolicyResponseBodyDefaultPolicyVersion()
+                        .setPolicyDocument(STORED_DOCUMENT)));
+  }
+
+  private static ListTagResourcesResponse markerTags(
+      String nativeName, String role, String policy) {
+    List<ListTagResourcesResponseBodyTagResources> rows = new ArrayList<>();
+    for (PolicyTag tag : InlinePolicyNaming.tagsFor(role, policy)) {
+      rows.add(
+          new ListTagResourcesResponseBodyTagResources()
+              .setResourceName(nativeName)
+              .setTagKey(tag.key())
+              .setTagValue(tag.value()));
+    }
+    return new ListTagResourcesResponse()
+        .setBody(new ListTagResourcesResponseBody().setTagResources(rows));
+  }
+
+  private static ListPoliciesForRoleResponse attachedTo(String... names) {
+    List<ListPoliciesForRoleResponseBodyPoliciesPolicy> rows = new ArrayList<>();
+    for (String name : names) {
+      rows.add(
+          new ListPoliciesForRoleResponseBodyPoliciesPolicy()
+              .setPolicyType("Custom")
+              .setPolicyName(name));
+    }
+    return new ListPoliciesForRoleResponse()
+        .setBody(
+            new ListPoliciesForRoleResponseBody()
+                .setPolicies(new ListPoliciesForRoleResponseBodyPolicies().setPolicy(rows)));
+  }
+
+  private static GetInlinePolicyDetailsRequest detailsRequest() {
+    return GetInlinePolicyDetailsRequest.builder()
+        .identityName("App-Role")
+        .policyName("MyPolicy")
+        .tenantId("1234567890")
+        .region("cn-hangzhou")
+        .build();
+  }
+
+  @Test
+  void getInlinePolicyDetailsReturnsTheStoredDocumentOfAnOwnedAttachedPolicy() throws Exception {
+    Client ram = mock(Client.class);
+    String name = InlinePolicyNaming.nativeName("app-role", "MyPolicy");
+    when(ram.getRole(any())).thenReturn(namedRole("app-role"));
+    when(ram.getPolicy(any())).thenReturn(customPolicy(name));
+    when(ram.listTagResources(any())).thenReturn(markerTags(name, "app-role", "MyPolicy"));
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo(name));
+
+    assertEquals(STORED_DOCUMENT, clientFor(ram).getInlinePolicyDetails(detailsRequest()));
+  }
+
+  @Test
+  void getInlinePolicyDetailsForMissingForeignAndUnattachedPoliciesIsNotFound() throws Exception {
+    String name = InlinePolicyNaming.nativeName("app-role", "MyPolicy");
+    Client missing = mock(Client.class);
+    when(missing.getRole(any())).thenReturn(namedRole("app-role"));
+    when(missing.getPolicy(any())).thenThrow(tea("EntityNotExist.Policy", 404));
+    Client foreign = mock(Client.class);
+    when(foreign.getRole(any())).thenReturn(namedRole("app-role"));
+    when(foreign.getPolicy(any())).thenReturn(customPolicy(name));
+    when(foreign.listTagResources(any()))
+        .thenReturn(
+            new ListTagResourcesResponse().setBody(new ListTagResourcesResponseBody()));
+    Client unattached = mock(Client.class);
+    when(unattached.getRole(any())).thenReturn(namedRole("app-role"));
+    when(unattached.getPolicy(any())).thenReturn(customPolicy(name));
+    when(unattached.listTagResources(any())).thenReturn(markerTags(name, "app-role", "MyPolicy"));
+    when(unattached.listPoliciesForRole(any())).thenReturn(attachedTo());
+
+    for (Client ram : List.of(missing, foreign, unattached)) {
+      ResourceNotFoundException e =
+          assertThrows(
+              ResourceNotFoundException.class,
+              () -> clientFor(ram).getInlinePolicyDetails(detailsRequest()));
+      assertEquals("inline policy not found", e.getMessage());
+    }
+  }
+
+  @Test
+  void aDeniedTagReadIsUnauthorizedAndReturnsNoDocument() throws Exception {
+    Client ram = mock(Client.class);
+    String name = InlinePolicyNaming.nativeName("app-role", "MyPolicy");
+    when(ram.getRole(any())).thenReturn(namedRole("app-role"));
+    when(ram.getPolicy(any())).thenReturn(customPolicy(name));
+    when(ram.listTagResources(any())).thenThrow(tea("NoPermission", 403));
+
+    assertThrows(
+        UnAuthorizedException.class, () -> clientFor(ram).getInlinePolicyDetails(detailsRequest()));
+  }
+
+  @Test
+  void getAttachedPoliciesReturnsTheSortedOwnedAttachedNamesOnly() throws Exception {
+    Client ram = mock(Client.class);
+    String zeta = InlinePolicyNaming.nativeName("app-role", "Zeta");
+    String alpha = InlinePolicyNaming.nativeName("app-role", "Alpha");
+    String unattached = InlinePolicyNaming.nativeName("app-role", "Unattached");
+    when(ram.getRole(any())).thenReturn(namedRole("app-role"));
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo(zeta, alpha, "ForeignPolicy"));
+    when(ram.listPolicies(any()))
+        .thenReturn(
+            ownedPoliciesPage(
+                owned(zeta, "Zeta"), owned(unattached, "Unattached"), owned(alpha, "Alpha")));
+
+    List<String> names =
+        clientFor(ram)
+            .getAttachedPolicies(
+                GetAttachedPoliciesRequest.builder()
+                    .roleName("App-Role")
+                    .tenantId("1234567890")
+                    .region("cn-hangzhou")
+                    .build());
+
+    assertEquals(List.of("Alpha", "Zeta"), names);
+  }
+
+  @Test
+  void getAttachedPoliciesFailsAsUnauthorizedWhenTheListIsDenied() throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenReturn(namedRole("app-role"));
+    when(ram.listPoliciesForRole(any())).thenReturn(attachedTo());
+    when(ram.listPolicies(any())).thenThrow(tea("NoPermission", 403));
+
+    assertThrows(
+        UnAuthorizedException.class,
+        () ->
+            clientFor(ram)
+                .getAttachedPolicies(
+                    GetAttachedPoliciesRequest.builder().identityName("App-Role").build()));
+  }
+
+  private static ListPoliciesResponseBodyPoliciesPolicy owned(String nativeName, String policy) {
+    List<ListPoliciesResponseBodyPoliciesPolicyTagsTag> tags = new ArrayList<>();
+    for (PolicyTag tag : InlinePolicyNaming.tagsFor("app-role", policy)) {
+      tags.add(
+          new ListPoliciesResponseBodyPoliciesPolicyTagsTag()
+              .setTagKey(tag.key())
+              .setTagValue(tag.value()));
+    }
+    return new ListPoliciesResponseBodyPoliciesPolicy()
+        .setPolicyType("Custom")
+        .setPolicyName(nativeName)
+        .setTags(new ListPoliciesResponseBodyPoliciesPolicyTags().setTag(tags));
+  }
+
+  private static ListPoliciesResponse ownedPoliciesPage(
+      ListPoliciesResponseBodyPoliciesPolicy... rows) {
+    return new ListPoliciesResponse()
+        .setBody(
+            new ListPoliciesResponseBody()
+                .setIsTruncated(false)
+                .setPolicies(
+                    new ListPoliciesResponseBodyPolicies().setPolicy(List.of(rows))));
+  }
+
+  private static ListEntitiesForPolicyResponse noEntities() {
+    return new ListEntitiesForPolicyResponse().setBody(new ListEntitiesForPolicyResponseBody());
+  }
+
+  private static ListPolicyVersionsResponse versions(String defaultId, String... otherIds) {
+    List<ListPolicyVersionsResponseBodyPolicyVersionsPolicyVersion> rows = new ArrayList<>();
+    rows.add(
+        new ListPolicyVersionsResponseBodyPolicyVersionsPolicyVersion()
+            .setVersionId(defaultId)
+            .setIsDefaultVersion(true));
+    for (String id : otherIds) {
+      rows.add(
+          new ListPolicyVersionsResponseBodyPolicyVersionsPolicyVersion()
+              .setVersionId(id)
+              .setIsDefaultVersion(false));
+    }
+    return new ListPolicyVersionsResponse()
+        .setBody(
+            new ListPolicyVersionsResponseBody()
+                .setPolicyVersions(
+                    new ListPolicyVersionsResponseBodyPolicyVersions().setPolicyVersion(rows)));
+  }
+
+  private static Client ownedPolicyClient() throws Exception {
+    Client ram = mock(Client.class);
+    String name = InlinePolicyNaming.nativeName("app-role", "MyPolicy");
+    when(ram.getRole(any())).thenReturn(namedRole("app-role"));
+    when(ram.getPolicy(any())).thenReturn(customPolicy(name));
+    when(ram.listTagResources(any())).thenReturn(markerTags(name, "app-role", "MyPolicy"));
+    when(ram.listEntitiesForPolicy(any())).thenReturn(noEntities());
+    when(ram.listPolicyVersions(any())).thenReturn(versions("v3", "v1", "v2"));
+    return ram;
+  }
+
+  private static void removeMyPolicy(IamClient client) {
+    client.removePolicy("App-Role", "MyPolicy", "1234567890", "cn-hangzhou");
+  }
+
+  private static void verifyNothingRemoved(Client ram) throws Exception {
+    verify(ram, never()).detachPolicyFromRole(any());
+    verify(ram, never()).deletePolicyVersion(any());
+    verify(ram, never()).deletePolicy(any());
+  }
+
+  @Test
+  void removePolicyDetachesThenDeletesTheOldVersionsAndThePolicyWithoutCascade() throws Exception {
+    Client ram = ownedPolicyClient();
+    String name = InlinePolicyNaming.nativeName("app-role", "MyPolicy");
+
+    removeMyPolicy(clientFor(ram));
+
+    InOrder order = inOrder(ram);
+    order.verify(ram).getRole(any());
+    order.verify(ram).getPolicy(any());
+    ArgumentCaptor<DetachPolicyFromRoleRequest> detached =
+        ArgumentCaptor.forClass(DetachPolicyFromRoleRequest.class);
+    order.verify(ram).detachPolicyFromRole(detached.capture());
+    order.verify(ram).listEntitiesForPolicy(any());
+    order.verify(ram).listPolicyVersions(any());
+    ArgumentCaptor<DeletePolicyVersionRequest> versionsDeleted =
+        ArgumentCaptor.forClass(DeletePolicyVersionRequest.class);
+    order.verify(ram, times(2)).deletePolicyVersion(versionsDeleted.capture());
+    ArgumentCaptor<DeletePolicyRequest> deleted =
+        ArgumentCaptor.forClass(DeletePolicyRequest.class);
+    order.verify(ram).deletePolicy(deleted.capture());
+    assertEquals("app-role", detached.getValue().getRoleName());
+    assertEquals(name, detached.getValue().getPolicyName());
+    assertEquals(
+        List.of("v1", "v2"),
+        versionsDeleted.getAllValues().stream()
+            .map(DeletePolicyVersionRequest::getVersionId)
+            .toList());
+    assertEquals(name, deleted.getValue().getPolicyName());
+    assertEquals(false, deleted.getValue().getCascadingDelete());
+    verify(ram, times(2)).listTagResources(any());
+  }
+
+  @Test
+  void removePolicyCleansUpAnOwnedPolicyThatWasNeverAttached() throws Exception {
+    Client ram = ownedPolicyClient();
+    when(ram.detachPolicyFromRole(any())).thenThrow(tea("EntityNotExist.Role.Policy", 404));
+
+    removeMyPolicy(clientFor(ram));
+
+    verify(ram).deletePolicy(any());
+  }
+
+  @Test
+  void aPolicyStillUsedByAnotherRoleIsDetachedFromTheRoleAndLeftInPlace() throws Exception {
+    Client ram = ownedPolicyClient();
+    when(ram.listEntitiesForPolicy(any()))
+        .thenReturn(
+            new ListEntitiesForPolicyResponse()
+                .setBody(
+                    new ListEntitiesForPolicyResponseBody()
+                        .setRoles(
+                            new ListEntitiesForPolicyResponseBodyRoles()
+                                .setRole(
+                                    List.of(
+                                        new ListEntitiesForPolicyResponseBodyRolesRole()
+                                            .setRoleName("other-role"))))));
+    IamClient client = clientFor(ram);
+
+    assertThrows(ResourceConflictException.class, () -> removeMyPolicy(client));
+
+    verify(ram).detachPolicyFromRole(any());
+    verify(ram, never()).deletePolicyVersion(any());
+    verify(ram, never()).deletePolicy(any());
+  }
+
+  @Test
+  void aMissingForeignOrAlreadyRemovedPolicyIsNotFoundAndNothingIsTouched() throws Exception {
+    String name = InlinePolicyNaming.nativeName("app-role", "MyPolicy");
+    Client missing = mock(Client.class);
+    when(missing.getRole(any())).thenReturn(namedRole("app-role"));
+    when(missing.getPolicy(any())).thenThrow(tea("EntityNotExist.Policy", 404));
+    Client foreign = mock(Client.class);
+    when(foreign.getRole(any())).thenReturn(namedRole("app-role"));
+    when(foreign.getPolicy(any())).thenReturn(customPolicy(name));
+    when(foreign.listTagResources(any()))
+        .thenReturn(new ListTagResourcesResponse().setBody(new ListTagResourcesResponseBody()));
+    Client removedTwice = ownedPolicyClient();
+    when(removedTwice.getPolicy(any()))
+        .thenReturn(customPolicy(name))
+        .thenThrow(tea("EntityNotExist.Policy", 404));
+    removeMyPolicy(clientFor(removedTwice));
+
+    for (Client ram : List.of(missing, foreign)) {
+      ResourceNotFoundException e =
+          assertThrows(ResourceNotFoundException.class, () -> removeMyPolicy(clientFor(ram)));
+      assertEquals("inline policy not found", e.getMessage());
+      verifyNothingRemoved(ram);
+    }
+    ResourceNotFoundException repeated =
+        assertThrows(
+            ResourceNotFoundException.class, () -> removeMyPolicy(clientFor(removedTwice)));
+    assertEquals("inline policy not found", repeated.getMessage());
+    verify(removedTwice, times(1)).deletePolicy(any());
+  }
+
+  @Test
+  void aDeniedTagReadIsUnauthorizedAndNothingIsRemoved() throws Exception {
+    Client ram = ownedPolicyClient();
+    when(ram.listTagResources(any())).thenThrow(tea("NoPermission", 403));
+
+    assertThrows(UnAuthorizedException.class, () -> removeMyPolicy(clientFor(ram)));
+
+    verifyNothingRemoved(ram);
+  }
+
+  @Test
+  void anUnexpectedDetachFailureStopsTheRemovalWithNothingDeleted() throws Exception {
+    Client ram = ownedPolicyClient();
+    when(ram.detachPolicyFromRole(any())).thenThrow(tea("NoPermission", 403));
+
+    assertThrows(UnAuthorizedException.class, () -> removeMyPolicy(clientFor(ram)));
+
+    verify(ram, never()).deletePolicyVersion(any());
+    verify(ram, never()).deletePolicy(any());
+  }
+
+  @Test
+  void removePolicyWithAnInvalidPolicyNameMakesNoRamCall() throws Exception {
+    Client ram = mock(Client.class);
+
+    assertThrows(
+        InvalidArgumentException.class,
+        () -> clientFor(ram).removePolicy("App-Role", "a+b", "1234567890", "cn-hangzhou"));
+
+    verifyNoInteractions(ram);
   }
 }
