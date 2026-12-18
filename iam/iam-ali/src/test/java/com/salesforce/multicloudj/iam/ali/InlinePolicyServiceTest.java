@@ -26,6 +26,7 @@ import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody.ListEntit
 import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody.ListEntitiesForPolicyResponseBodyUsers;
 import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody.ListEntitiesForPolicyResponseBodyUsersUser;
 import com.aliyun.ram20150501.models.ListPoliciesForRoleResponseBody.ListPoliciesForRoleResponseBodyPoliciesPolicy;
+import com.aliyun.ram20150501.models.ListTagResourcesResponseBody.ListTagResourcesResponseBodyTagResources;
 import com.aliyun.tea.TeaException;
 import com.aliyun.tea.TeaUnretryableException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
@@ -41,7 +42,9 @@ import com.salesforce.multicloudj.iam.model.PolicyDocument;
 import com.salesforce.multicloudj.iam.model.RemovePolicyRequest;
 import com.salesforce.multicloudj.iam.model.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -818,5 +821,321 @@ class InlinePolicyServiceTest {
     assertSame(
         denied,
         assertThrows(TeaException.class, () -> service.remove(removeRequest(ROLE, POLICY))));
+  }
+
+  private static final String NOT_MANAGED_MESSAGE =
+      "role has attached policies that are not managed by this client";
+
+  private String named(String policy) {
+    return InlinePolicyNaming.nativeName(ROLE, policy);
+  }
+
+  private void givenAttached(ListPoliciesForRoleResponseBodyPoliciesPolicy... rows) {
+    when(gateway.listPoliciesForRole(ROLE)).thenReturn(List.of(rows));
+  }
+
+  private void givenOwnedTags(String policy) {
+    List<InlinePolicyNaming.PolicyTag> tags = InlinePolicyNaming.tagsFor(ROLE, policy);
+    when(ownership.readTags(named(policy))).thenReturn(tags);
+    when(ownership.ownedPolicyName(eq(named(policy)), any(), eq(ROLE)))
+        .thenReturn(Optional.of(policy));
+  }
+
+  private void verifyNothingDetachedOrRemoved() {
+    verifyNoInteractions(remover);
+    verify(gateway, never()).detachPolicyFromRole(any(), any());
+    verify(gateway, never()).deletePolicy(any());
+    verify(gateway, never()).deletePolicyVersion(any(), any());
+  }
+
+  @Test
+  void ownedPoliciesAreRemovedLenientlyInNameOrderAfterEveryPolicyIsClassified() {
+    givenOwnedTags("Beta");
+    givenOwnedTags("Alpha");
+    givenAttached(attachedRow("Custom", named("Beta")), attachedRow("Custom", named("Alpha")));
+
+    String canonical = service.deleteOwnedPolicies(REQUESTED_ROLE);
+
+    assertEquals(ROLE, canonical);
+    InOrder order = inOrder(gateway, ownership, remover);
+    order.verify(gateway).getRole(REQUESTED_ROLE);
+    order.verify(gateway).listPoliciesForRole(ROLE);
+    order.verify(ownership).readTags(named("Alpha"));
+    order.verify(ownership).readTags(named("Beta"));
+    order.verify(ownership).enumerateOwned(ROLE);
+    order.verify(remover).remove(ROLE, named("Alpha"), PolicyRemover.Mode.LENIENT);
+    order.verify(remover).remove(ROLE, named("Beta"), PolicyRemover.Mode.LENIENT);
+    verifyNoMutation();
+  }
+
+  @Test
+  void aRoleWithNoAttachedPoliciesNeedsNoRemoval() {
+    givenAttached();
+
+    assertEquals(ROLE, service.deleteOwnedPolicies(ROLE));
+
+    verifyNothingDetachedOrRemoved();
+    verify(ownership, never()).readTags(any());
+  }
+
+  @Test
+  void anyNonOwnedAttachmentFailsBeforeAnythingIsRemovedEvenAfterOwnedOnes() {
+    List<ListPoliciesForRoleResponseBodyPoliciesPolicy> foreign =
+        List.of(
+            attachedRow("Custom", named("Zeta")),
+            attachedRow("Custom", "AliyunForeignCustom"),
+            attachedRow("System", "AliyunOSSFullAccess"),
+            attachedRow("System", named("Zeta")),
+            attachedRow("Custom", "mcj-000000000000-Other"));
+    for (ListPoliciesForRoleResponseBodyPoliciesPolicy row : foreign) {
+      givenOwnedTags("Alpha");
+      givenOwnedTags("Zeta");
+      when(ownership.ownedPolicyName(eq(named("Zeta")), any(), eq(ROLE)))
+          .thenReturn(Optional.empty());
+      givenAttached(attachedRow("Custom", named("Alpha")), row);
+
+      ResourceConflictException e =
+          assertThrows(ResourceConflictException.class, () -> service.deleteOwnedPolicies(ROLE));
+
+      assertEquals(NOT_MANAGED_MESSAGE, e.getMessage());
+      verifyNothingDetachedOrRemoved();
+    }
+  }
+
+  @Test
+  void aCandidateWithOurPrefixButNoProvingTagsIsNotOwned() {
+    when(ownership.readTags(named("Untagged"))).thenReturn(List.of());
+    when(ownership.ownedPolicyName(eq(named("Untagged")), any(), eq(ROLE)))
+        .thenReturn(Optional.empty());
+    givenAttached(attachedRow("Custom", named("Untagged")));
+
+    assertThrows(ResourceConflictException.class, () -> service.deleteOwnedPolicies(ROLE));
+
+    verifyNothingDetachedOrRemoved();
+  }
+
+  @Test
+  void aSystemPolicyOrOneWithoutTheRolePrefixIsNeverTagReadOrDetached() {
+    givenAttached(attachedRow("System", named("Looks")), attachedRow("Custom", "OtherPolicy"));
+
+    assertThrows(ResourceConflictException.class, () -> service.deleteOwnedPolicies(ROLE));
+
+    verify(ownership, never()).readTags(any());
+    verifyNothingDetachedOrRemoved();
+  }
+
+  @Test
+  void aFailedTagReadPropagatesWithNoRemovalEvenForOwnedPoliciesListedBefore() {
+    TeaException denied = tea("NoPermission", 403);
+    givenOwnedTags("Alpha");
+    when(ownership.readTags(named("Beta"))).thenThrow(denied);
+    givenAttached(attachedRow("Custom", named("Alpha")), attachedRow("Custom", named("Beta")));
+
+    assertSame(denied, assertThrows(TeaException.class, () -> service.deleteOwnedPolicies(ROLE)));
+
+    verifyNothingDetachedOrRemoved();
+  }
+
+  @Test
+  void aMissingRoleStopsBeforeAnyListingOrRemoval() {
+    TeaException missing = tea("EntityNotExist.Role", 404);
+    doThrow(missing).when(gateway).getRole(any());
+
+    assertSame(
+        missing, assertThrows(TeaException.class, () -> service.deleteOwnedPolicies(ROLE)));
+
+    verify(gateway, never()).listPoliciesForRole(any());
+    verifyNothingDetachedOrRemoved();
+  }
+
+  @Test
+  void aFailedListOfTheRolesPoliciesPropagatesWithNoRemoval() {
+    TeaException denied = tea("NoPermission", 403);
+    doThrow(denied).when(gateway).listPoliciesForRole(any());
+
+    assertSame(denied, assertThrows(TeaException.class, () -> service.deleteOwnedPolicies(ROLE)));
+
+    verifyNothingDetachedOrRemoved();
+  }
+
+  @Test
+  void anInvalidRoleNameMakesNoRamCall() {
+    assertThrows(InvalidArgumentException.class, () -> service.deleteOwnedPolicies("has space"));
+    assertThrows(InvalidArgumentException.class, () -> service.deleteOwnedPolicies(null));
+
+    verifyNoInteractions(gateway, ownership, remover);
+  }
+
+  private InlinePolicyService serviceWithRealReaderAndRemover() {
+    OwnershipReader reader = new OwnershipReader(gateway);
+    return new InlinePolicyService(gateway, reader, new PolicyRemover(gateway, reader));
+  }
+
+  private void givenGatewayTags(String nativeName, String role, String policy) {
+    List<ListTagResourcesResponseBodyTagResources> rows = new ArrayList<>();
+    for (InlinePolicyNaming.PolicyTag tag : InlinePolicyNaming.tagsFor(role, policy)) {
+      rows.add(
+          new ListTagResourcesResponseBodyTagResources()
+              .setResourceName(nativeName)
+              .setTagKey(tag.key())
+              .setTagValue(tag.value()));
+    }
+    when(gateway.listTagResources(List.of(nativeName))).thenReturn(rows);
+  }
+
+  @Test
+  void policiesOfRolesWhoseNamesArePrefixesOrCaseVariantsAreNeverMixedUp() {
+    InlinePolicyService real = serviceWithRealReaderAndRemover();
+    for (String otherRole : List.of("app-role-2", "App-Role", "app-rol", "app")) {
+      String foreignName = InlinePolicyNaming.nativeName(otherRole, POLICY);
+      givenGatewayTags(foreignName, otherRole, POLICY);
+      when(gateway.listPoliciesForRole(ROLE))
+          .thenReturn(List.of(attachedRow("Custom", foreignName)));
+
+      assertThrows(ResourceConflictException.class, () -> real.deleteOwnedPolicies(ROLE));
+    }
+
+    verify(gateway, never()).detachPolicyFromRole(any(), any());
+    verify(gateway, never()).deletePolicy(any());
+  }
+
+  @Test
+  void aPolicyWhoseTagsNameAnotherRoleIsForeignEvenWithThisRolesNamePrefix() {
+    InlinePolicyService real = serviceWithRealReaderAndRemover();
+    givenGatewayTags(nativeName, "other-role", POLICY);
+    when(gateway.listPoliciesForRole(ROLE))
+        .thenReturn(List.of(attachedRow("Custom", nativeName)));
+
+    assertThrows(ResourceConflictException.class, () -> real.deleteOwnedPolicies(ROLE));
+
+    verify(gateway, never()).detachPolicyFromRole(any(), any());
+  }
+
+  @Test
+  void anAlreadyMissingOwnedPolicyDoesNotStopTheLoop() {
+    InlinePolicyService real = serviceWithRealReaderAndRemover();
+    String gone = named("Alpha");
+    String present = named("Beta");
+    givenGatewayTags(gone, ROLE, "Alpha");
+    givenGatewayTags(present, ROLE, "Beta");
+    when(gateway.listPoliciesForRole(ROLE))
+        .thenReturn(List.of(attachedRow("Custom", gone), attachedRow("Custom", present)));
+    doThrow(tea("EntityNotExist.Policy", 404)).when(gateway).detachPolicyFromRole(ROLE, gone);
+    when(gateway.listEntitiesForPolicy(present)).thenReturn(entities(null, 0, 0));
+
+    assertEquals(ROLE, real.deleteOwnedPolicies(ROLE));
+
+    verify(gateway, never()).deletePolicy(gone);
+    verify(gateway).deletePolicy(present);
+  }
+
+  @Test
+  void aLenientFailureOtherThanNotFoundPropagatesAndStopsTheLoop() {
+    InlinePolicyService real = serviceWithRealReaderAndRemover();
+    String first = named("Alpha");
+    String second = named("Beta");
+    givenGatewayTags(first, ROLE, "Alpha");
+    givenGatewayTags(second, ROLE, "Beta");
+    when(gateway.listPoliciesForRole(ROLE))
+        .thenReturn(List.of(attachedRow("Custom", first), attachedRow("Custom", second)));
+    TeaException denied = tea("NoPermission", 403);
+    doThrow(denied).when(gateway).detachPolicyFromRole(ROLE, first);
+
+    assertSame(denied, assertThrows(TeaException.class, () -> real.deleteOwnedPolicies(ROLE)));
+
+    verify(gateway, never()).detachPolicyFromRole(ROLE, second);
+    verify(gateway, never()).deletePolicy(any());
+  }
+
+  @Test
+  void aNullRowANullNameAndANullTypeEachCountAsNotOwned() {
+    givenOwnedTags("Alpha");
+    List<ListPoliciesForRoleResponseBodyPoliciesPolicy> odd =
+        Arrays.asList(
+            null,
+            attachedRow("Custom", null),
+            attachedRow(null, named("Zeta")),
+            new ListPoliciesForRoleResponseBodyPoliciesPolicy());
+    for (ListPoliciesForRoleResponseBodyPoliciesPolicy row : odd) {
+      when(gateway.listPoliciesForRole(ROLE))
+          .thenReturn(Arrays.asList(attachedRow("Custom", named("Alpha")), row));
+
+      assertThrows(ResourceConflictException.class, () -> service.deleteOwnedPolicies(ROLE));
+    }
+
+    verifyNothingDetachedOrRemoved();
+  }
+
+  private InlinePolicyService serviceWithRealReaderAndMockedRemover() {
+    return new InlinePolicyService(gateway, new OwnershipReader(gateway), remover);
+  }
+
+  @Test
+  void anUpperCasePrefixIsACandidateAndIsRemovedOnlyWhenItsTagsProveOwnership() {
+    InlinePolicyService real = serviceWithRealReaderAndMockedRemover();
+    String shouted = named("Alpha").replace("mcj-", "MCJ-");
+    givenGatewayTags(shouted, ROLE, "Alpha");
+    when(gateway.listPoliciesForRole(ROLE)).thenReturn(List.of(attachedRow("Custom", shouted)));
+
+    real.deleteOwnedPolicies(ROLE);
+
+    verify(remover).remove(ROLE, shouted, PolicyRemover.Mode.LENIENT);
+
+    givenGatewayTags(shouted, "other-role", "Alpha");
+
+    assertThrows(ResourceConflictException.class, () -> real.deleteOwnedPolicies(ROLE));
+    verify(remover, times(1)).remove(any(), any(), any());
+  }
+
+  @Test
+  void anOwnedPolicyThatIsNotAttachedIsFoundByEnumerationAndRemoved() {
+    givenAttached();
+    when(ownership.enumerateOwned(ROLE))
+        .thenReturn(List.of(new OwnershipReader.OwnedPolicy(named("Orphan"), "Orphan")));
+
+    service.deleteOwnedPolicies(ROLE);
+
+    verify(remover).remove(ROLE, named("Orphan"), PolicyRemover.Mode.LENIENT);
+    verify(remover, times(1)).remove(any(), any(), any());
+  }
+
+  @Test
+  void overlappingAttachedAndEnumeratedNamesAreRemovedOnceIgnoringCaseInNameOrder() {
+    givenOwnedTags("Beta");
+    givenAttached(attachedRow("Custom", named("Beta")));
+    when(ownership.enumerateOwned(ROLE))
+        .thenReturn(
+            List.of(
+                new OwnershipReader.OwnedPolicy(named("Beta").toUpperCase(), "Beta"),
+                new OwnershipReader.OwnedPolicy(named("Alpha"), "Alpha")));
+
+    service.deleteOwnedPolicies(ROLE);
+
+    InOrder order = inOrder(remover);
+    order.verify(remover).remove(ROLE, named("Alpha"), PolicyRemover.Mode.LENIENT);
+    order.verify(remover).remove(ROLE, named("Beta"), PolicyRemover.Mode.LENIENT);
+    verify(remover, times(2)).remove(any(), any(), any());
+  }
+
+  @Test
+  void aFailedEnumerationPropagatesWithNothingRemoved() {
+    givenOwnedTags("Alpha");
+    givenAttached(attachedRow("Custom", named("Alpha")));
+    TeaException denied = tea("NoPermission", 403);
+    when(ownership.enumerateOwned(ROLE)).thenThrow(denied);
+
+    assertSame(denied, assertThrows(TeaException.class, () -> service.deleteOwnedPolicies(ROLE)));
+
+    verifyNothingDetachedOrRemoved();
+  }
+
+  @Test
+  void aForeignAttachmentFailsBeforeAnyEnumeration() {
+    givenAttached(attachedRow("Custom", "ForeignCustomPolicy"));
+
+    assertThrows(ResourceConflictException.class, () -> service.deleteOwnedPolicies(ROLE));
+
+    verify(ownership, never()).enumerateOwned(any());
+    verifyNothingDetachedOrRemoved();
   }
 }

@@ -17,10 +17,14 @@ import com.salesforce.multicloudj.iam.model.AttachInlinePolicyRequest;
 import com.salesforce.multicloudj.iam.model.GetAttachedPoliciesRequest;
 import com.salesforce.multicloudj.iam.model.GetInlinePolicyDetailsRequest;
 import com.salesforce.multicloudj.iam.model.RemovePolicyRequest;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -36,6 +40,8 @@ class InlinePolicyService {
   private static final String NAME_IN_USE =
       "policy name is in use and is not managed by this client";
   private static final String NOT_FOUND = "inline policy not found";
+  private static final String FOREIGN_ATTACHMENTS =
+      "role has attached policies that are not managed by this client";
   private static final String SHARED = "policy is attached to another identity";
 
   private final RamGateway gateway;
@@ -131,6 +137,55 @@ class InlinePolicyService {
         .distinct()
         .sorted()
         .toList();
+  }
+
+  /**
+   * Removes every emulated policy of the role in preparation for deleting the role, and returns the
+   * canonical role name. Every attached policy is classified first, from the exact tags: if any
+   * attached policy is not owned (a system policy, a Custom policy without our prefix, or one with
+   * our prefix whose tags do not prove ownership for this role), nothing is detached or removed and
+   * the call fails, so a role that cannot be deleted keeps its inline policies. The owned policies
+   * of the role that are not attached, such as one left behind by an earlier failure, are then
+   * found by tag and included. Both sets are removed in lenient mode, once each, in name order; an
+   * owned policy still used by another role is left in place.
+   */
+  String deleteOwnedPolicies(String requestedRole) {
+    String role = canonicalRole(InputValidator.validateRoleName(requestedRole));
+    String prefix = InlinePolicyNaming.prefix(role);
+
+    List<String> attachedOwned = new ArrayList<>();
+    List<ListPoliciesForRoleResponseBodyPoliciesPolicy> attached =
+        sortedByName(gateway.listPoliciesForRole(role));
+    for (ListPoliciesForRoleResponseBodyPoliciesPolicy row : attached) {
+      String name = row == null ? null : row.getPolicyName();
+      boolean candidate =
+          name != null
+              && "Custom".equals(row.getPolicyType())
+              && name.regionMatches(true, 0, prefix, 0, prefix.length());
+      if (!candidate || ownership.ownedPolicyName(name, ownership.readTags(name), role).isEmpty()) {
+        throw new ResourceConflictException(FOREIGN_ATTACHMENTS);
+      }
+      attachedOwned.add(name);
+    }
+
+    Map<String, String> toRemove = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    attachedOwned.forEach(name -> toRemove.putIfAbsent(name, name));
+    for (OwnedPolicy found : ownership.enumerateOwned(role)) {
+      toRemove.putIfAbsent(found.nativeName(), found.nativeName());
+    }
+    for (String name : toRemove.values()) {
+      remover.remove(role, name, Mode.LENIENT);
+    }
+    return role;
+  }
+
+  private static List<ListPoliciesForRoleResponseBodyPoliciesPolicy> sortedByName(
+      List<ListPoliciesForRoleResponseBodyPoliciesPolicy> rows) {
+    List<ListPoliciesForRoleResponseBodyPoliciesPolicy> sorted = new ArrayList<>(rows);
+    sorted.sort(
+        Comparator.comparing(
+            row -> row == null || row.getPolicyName() == null ? "" : row.getPolicyName()));
+    return sorted;
   }
 
   /** Lower-cased names of the Custom policies attached to the role; the call has no paging. */
