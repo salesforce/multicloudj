@@ -1,6 +1,7 @@
 package com.salesforce.multicloudj.iam.ali;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 
 /** Stateless request validation applied before any RAM call. */
@@ -8,6 +9,7 @@ final class InputValidator {
 
   static final int MAX_ROLE_NAME_LENGTH = 64;
 
+  private static final Pattern POLICY_NAME = Pattern.compile("^[A-Za-z0-9_.@-]{1,111}$");
   private static final char FIRST_PRINTABLE = '!';
   private static final char LAST_PRINTABLE = '~';
 
@@ -30,5 +32,19 @@ final class InputValidator {
       }
     }
     return roleName;
+  }
+
+  /** Returns the policy name unchanged when it matches the supported character set. */
+  static String validatePolicyName(String policyName) {
+    if (!isValidPolicyName(policyName)) {
+      throw new InvalidArgumentException(
+          "policy name must be 1 to 111 characters from A-Z, a-z, 0-9, '_', '.', '@' and '-'");
+    }
+    return policyName;
+  }
+
+  /** Whether the name is a supported policy name; the non-throwing form of the validator. */
+  static boolean isValidPolicyName(String policyName) {
+    return policyName != null && POLICY_NAME.matcher(policyName).matches();
   }
 }
