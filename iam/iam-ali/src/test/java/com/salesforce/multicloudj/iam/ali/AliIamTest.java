@@ -396,10 +396,6 @@ class AliIamTest {
     assertEquals(UnAuthorizedException.class, newIam().mapException(tea(code, 403)).getClass());
   }
 
-  static Stream<String> invalidRoleNames() {
-    return Stream.of(null, "", " ", "has space", "ünï", "a".repeat(65));
-  }
-
   private static IamClient clientFor(Client ramClient) {
     return new IamClient(new AliIam.Builder().withRamClient(ramClient).build()) {};
   }
@@ -433,13 +429,29 @@ class AliIamTest {
   }
 
   @ParameterizedTest
-  @MethodSource("invalidRoleNames")
-  void getIdentityRejectsInvalidRoleNamesBeforeAnyRamCall(String name) {
+  @MethodSource("blankRoleNames")
+  void getIdentityRejectsBlankRoleNamesBeforeAnyRamCall(String name) {
     Client ram = mock(Client.class);
 
     assertThrows(
         InvalidArgumentException.class, () -> clientFor(ram).getIdentity(name, "1234567890", null));
     verifyNoInteractions(ram);
+  }
+
+  @ParameterizedTest
+  @MethodSource("unusualRoleNames")
+  void getIdentityPassesANonBlankNameToRamUnchangedAndMapsItsError(String name) throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenThrow(tea("EntityNotExist.Role", 404));
+
+    assertThrows(
+        ResourceNotFoundException.class,
+        () -> clientFor(ram).getIdentity(name, "1234567890", null));
+
+    ArgumentCaptor<GetRoleRequest> captor = ArgumentCaptor.forClass(GetRoleRequest.class);
+    verify(ram).getRole(captor.capture());
+    assertEquals(name, captor.getValue().getRoleName());
+    verifyNoMoreInteractions(ram);
   }
 
   @Test
@@ -457,7 +469,7 @@ class AliIamTest {
     return Stream.of(null, "", " ");
   }
 
-  static Stream<String> roleNamesThatCannotOwnPolicies() {
+  static Stream<String> unusualRoleNames() {
     return Stream.of("has space", "ünï", "a".repeat(65));
   }
 
@@ -609,17 +621,47 @@ class AliIamTest {
   }
 
   @ParameterizedTest
-  @MethodSource("roleNamesThatCannotOwnPolicies")
-  void aRoleNameThatCannotOwnPoliciesIsDeletedDirectlyWithASingleCall(String name)
+  @MethodSource("unusualRoleNames")
+  void deleteIdentityPassesANonBlankNameToGetRoleUnchangedAndMapsItsError(String name)
       throws Exception {
     Client ram = mock(Client.class);
+    when(ram.getRole(any())).thenThrow(tea("EntityNotExist.Role", 404));
 
-    clientFor(ram).deleteIdentity(name, "1234567890", null);
+    assertThrows(
+        ResourceNotFoundException.class,
+        () -> clientFor(ram).deleteIdentity(name, "1234567890", null));
 
-    ArgumentCaptor<DeleteRoleRequest> captor = ArgumentCaptor.forClass(DeleteRoleRequest.class);
-    verify(ram).deleteRole(captor.capture());
+    ArgumentCaptor<GetRoleRequest> captor = ArgumentCaptor.forClass(GetRoleRequest.class);
+    verify(ram).getRole(captor.capture());
     assertEquals(name, captor.getValue().getRoleName());
     verifyNoMoreInteractions(ram);
+  }
+
+  @Test
+  void blankIdentityNamesAreRejectedByEveryPolicyOperationBeforeAnyRamCall() throws Exception {
+    Client ram = mock(Client.class);
+    IamClient client = clientFor(ram);
+
+    assertThrows(
+        InvalidArgumentException.class,
+        () -> client.removePolicy(" ", "MyPolicy", "1234567890", "cn-hangzhou"));
+    assertThrows(
+        InvalidArgumentException.class,
+        () ->
+            client.attachInlinePolicy(
+                AttachInlinePolicyRequest.builder()
+                    .identityName(" ")
+                    .policyDocument(attachRequest().getPolicyDocument())
+                    .build()));
+    assertThrows(
+        InvalidArgumentException.class,
+        () -> client.getAttachedPolicies(GetAttachedPoliciesRequest.builder().build()));
+    assertThrows(
+        InvalidArgumentException.class,
+        () ->
+            client.getInlinePolicyDetails(
+                GetInlinePolicyDetailsRequest.builder().policyName("MyPolicy").build()));
+    verifyNoInteractions(ram);
   }
 
   private static final String TENANT = "1234567890";
@@ -768,12 +810,25 @@ class AliIamTest {
           InvalidArgumentException.class,
           () -> client.createIdentity("r", null, TENANT, null, Optional.of(bad), Optional.empty()));
     }
+    verifyNoInteractions(ram);
+  }
+
+  @ParameterizedTest
+  @MethodSource("unusualRoleNames")
+  void createIdentityPassesANonBlankNameToRamUnchangedAndMapsItsError(String name)
+      throws Exception {
+    Client ram = mock(Client.class);
+    when(ram.createRole(any())).thenThrow(tea("InvalidParameter.RoleName", 400));
+    IamClient client = clientFor(ram);
+
     assertThrows(
         InvalidArgumentException.class,
-        () ->
-            client.createIdentity(
-                "bad name", null, TENANT, null, Optional.empty(), Optional.empty()));
-    verifyNoInteractions(ram);
+        () -> client.createIdentity(name, null, TENANT, null, Optional.empty(), Optional.empty()));
+
+    ArgumentCaptor<CreateRoleRequest> captor = ArgumentCaptor.forClass(CreateRoleRequest.class);
+    verify(ram).createRole(captor.capture());
+    assertEquals(name, captor.getValue().getRoleName());
+    verifyNoMoreInteractions(ram);
   }
 
   @Test

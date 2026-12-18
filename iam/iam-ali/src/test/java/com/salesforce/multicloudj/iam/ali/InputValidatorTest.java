@@ -15,45 +15,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 class InputValidatorTest {
 
   @ParameterizedTest
-  @ValueSource(strings = {"r", "my-role_1.x@y", "A!~", "ROLE"})
-  void validateRoleNameAcceptsPrintableAscii(String role) {
-    assertEquals(role, InputValidator.validateRoleName(role));
-  }
-
-  @Test
-  void validateRoleNameAcceptsSixtyFourCharacters() {
-    String role = "a".repeat(64);
-    assertEquals(role, InputValidator.validateRoleName(role));
-  }
-
-  @ParameterizedTest
-  @NullAndEmptySource
-  @ValueSource(
-      strings = {
-        " ",
-        "\t",
-        "my role",
-        " role",
-        "role ",
-        "role\n",
-        "r\u0000",
-        "r\u001f",
-        "r\u007f",
-        "ré",
-        "r中",
-        "r "
-      })
-  void validateRoleNameRejectsBlankWhitespaceControlAndNonAscii(String role) {
-    assertThrows(InvalidArgumentException.class, () -> InputValidator.validateRoleName(role));
-  }
-
-  @Test
-  void validateRoleNameRejectsSixtyFiveCharacters() {
-    assertThrows(
-        InvalidArgumentException.class, () -> InputValidator.validateRoleName("a".repeat(65)));
-  }
-
-  @ParameterizedTest
   @ValueSource(strings = {"p", "My_Policy-1.0@x", "a-b", "_", "."})
   void validatePolicyNameAcceptsAllowedSet(String name) {
     assertEquals(name, InputValidator.validatePolicyName(name));
@@ -166,10 +127,8 @@ class InputValidatorTest {
   }
 
   @Test
-  void selectRoleNameValidatesTheChosenName() {
-    assertThrows(
-        InvalidArgumentException.class, () -> InputValidator.selectRoleName("bad name", null));
-    assertThrows(
-        InvalidArgumentException.class, () -> InputValidator.selectRoleName(null, "a".repeat(65)));
+  void selectRoleNameReturnsTheChosenNameWithoutCheckingItsCharacters() {
+    assertEquals("odd name ü", InputValidator.selectRoleName("odd name ü", null));
+    assertEquals("a".repeat(65), InputValidator.selectRoleName(null, "a".repeat(65)));
   }
 }

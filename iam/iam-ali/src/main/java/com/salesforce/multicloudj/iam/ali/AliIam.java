@@ -116,7 +116,7 @@ public class AliIam extends AbstractIam {
    */
   @Override
   protected String doCreateIdentity(CreateIdentityRequest request) {
-    String roleName = InputValidator.validateRoleName(request.getIdentityName());
+    String roleName = request.getIdentityName();
     String trustDocument =
         TrustPolicyBuilder.build(request.getTrustConfig(), request.getTenantId());
     String description =
@@ -188,22 +188,16 @@ public class AliIam extends AbstractIam {
   /**
    * Removes the emulated inline policies of the role, then deletes the role. When any other policy
    * is attached, the call fails with a conflict before anything is removed, so the role keeps its
-   * inline policies. A role name that cannot belong to an emulated policy is deleted directly.
+   * inline policies.
    */
   @Override
   protected void doDeleteIdentity(DeleteIdentityRequest request) {
-    String identityName = request.getIdentityName();
-    if (!InputValidator.isValidRoleName(identityName)) {
-      gateway.deleteRole(identityName);
-      return;
-    }
-    gateway.deleteRole(policies.deleteOwnedPolicies(identityName));
+    gateway.deleteRole(policies.deleteOwnedPolicies(request.getIdentityName()));
   }
 
   @Override
   protected String doGetIdentity(GetIdentityRequest request) {
-    String roleName = InputValidator.validateRoleName(request.getIdentityName());
-    return requireArn(gateway.getRole(roleName).getArn());
+    return requireArn(gateway.getRole(request.getIdentityName()).getArn());
   }
 
   /**

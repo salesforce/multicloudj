@@ -64,7 +64,7 @@ class InlinePolicyService {
    * canonicalized through {@code GetRole} before its name is used anywhere else.
    */
   void attach(AttachInlinePolicyRequest request) {
-    String requestedRole = InputValidator.validateRoleName(request.getIdentityName());
+    String requestedRole = request.getIdentityName();
     String policyName =
         InputValidator.validatePolicyName(request.getPolicyDocument().getName());
     String document = AliIamPolicyTranslator.translate(request.getPolicyDocument());
@@ -111,7 +111,7 @@ class InlinePolicyService {
    * still used by another entity is detached from the role but left in place.
    */
   void remove(RemovePolicyRequest request) {
-    String requestedRole = InputValidator.validateRoleName(request.getIdentityName());
+    String requestedRole = request.getIdentityName();
     String policyName = InputValidator.validatePolicyName(request.getPolicyName());
 
     String role = canonicalRole(requestedRole);
@@ -150,7 +150,7 @@ class InlinePolicyService {
    * owned policy still used by another role is left in place.
    */
   String deleteOwnedPolicies(String requestedRole) {
-    String role = canonicalRole(InputValidator.validateRoleName(requestedRole));
+    String role = canonicalRole(requestedRole);
     String prefix = InlinePolicyNaming.prefix(role);
 
     List<String> attachedOwned = new ArrayList<>();

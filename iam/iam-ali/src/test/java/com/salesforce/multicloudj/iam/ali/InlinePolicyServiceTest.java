@@ -429,13 +429,19 @@ class InlinePolicyServiceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {" ", "has space", "ünï"})
-  void anInvalidRoleNameIsRejectedBeforeAnyRamCall(String role) {
-    AttachInlinePolicyRequest request = request(role, document(POLICY, "*"));
+  @ValueSource(strings = {"has space", "ünï"})
+  void aRoleNameIsPassedToGetRoleUnchangedAndItsFailurePropagates(String role) {
+    TeaException unknown = tea("EntityNotExist.Role", 404);
+    doThrow(unknown).when(gateway).getRole(any());
 
-    assertThrows(InvalidArgumentException.class, () -> service.attach(request));
+    assertSame(
+        unknown,
+        assertThrows(
+            TeaException.class, () -> service.attach(request(role, document(POLICY, "*")))));
 
-    verifyNoInteractions(gateway, ownership);
+    verify(gateway).getRole(role);
+    verify(gateway, never()).createPolicy(any(), any(), any(), any());
+    verifyNoInteractions(ownership);
   }
 
   @Test
@@ -583,7 +589,6 @@ class InlinePolicyServiceTest {
         List.of(
             detailsRequest(null, null, POLICY),
             detailsRequest("r1", "r2", POLICY),
-            detailsRequest("bad name", null, POLICY),
             detailsRequest(ROLE, null, null),
             detailsRequest(ROLE, null, ""),
             detailsRequest(ROLE, null, "a+b"));
@@ -674,7 +679,7 @@ class InlinePolicyServiceTest {
   @Test
   void theAttachedListRejectsBadRoleSelectionBeforeAnyRamCall() {
     for (GetAttachedPoliciesRequest request :
-        List.of(listRequest(null, null), listRequest("r1", "r2"), listRequest("bad name", null))) {
+        List.of(listRequest(null, null), listRequest("r1", "r2"))) {
       assertThrows(InvalidArgumentException.class, () -> service.listAttached(request));
     }
 
@@ -769,9 +774,6 @@ class InlinePolicyServiceTest {
   void removalRejectsBadInputsBeforeAnyRamCall() {
     List<RemovePolicyRequest> bad =
         List.of(
-            removeRequest(null, POLICY),
-            removeRequest(" ", POLICY),
-            removeRequest("has space", POLICY),
             removeRequest(ROLE, null),
             removeRequest(ROLE, ""),
             removeRequest(ROLE, "a+b"),
@@ -959,11 +961,17 @@ class InlinePolicyServiceTest {
   }
 
   @Test
-  void anInvalidRoleNameMakesNoRamCall() {
-    assertThrows(InvalidArgumentException.class, () -> service.deleteOwnedPolicies("has space"));
-    assertThrows(InvalidArgumentException.class, () -> service.deleteOwnedPolicies(null));
+  void aRoleNameIsPassedToGetRoleUnchangedWithNoFurtherCallWhenItFails() {
+    TeaException unknown = tea("EntityNotExist.Role", 404);
+    doThrow(unknown).when(gateway).getRole(any());
 
-    verifyNoInteractions(gateway, ownership, remover);
+    assertSame(
+        unknown,
+        assertThrows(TeaException.class, () -> service.deleteOwnedPolicies("has space")));
+
+    verify(gateway).getRole("has space");
+    verify(gateway, never()).listPoliciesForRole(any());
+    verifyNoInteractions(ownership, remover);
   }
 
   private InlinePolicyService serviceWithRealReaderAndRemover() {

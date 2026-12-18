@@ -8,7 +8,8 @@ import java.util.List;
 
 /**
  * Derives the native RAM policy name, ownership tags and description that emulate one inline policy
- * of a role. The role name and policy name are expected to be validated by the caller.
+ * of a role. The role name is the canonical name returned by the service and the policy name is
+ * expected to be validated by the caller.
  */
 final class InlinePolicyNaming {
 

@@ -8,44 +8,11 @@ import org.apache.commons.lang3.StringUtils;
 /** Stateless request validation applied before any RAM call. */
 final class InputValidator {
 
-  static final int MAX_ROLE_NAME_LENGTH = 64;
   static final int MAX_DOCUMENT_BYTES = 6144;
 
   private static final Pattern POLICY_NAME = Pattern.compile("^[A-Za-z0-9_.@-]{1,111}$");
-  private static final char FIRST_PRINTABLE = '!';
-  private static final char LAST_PRINTABLE = '~';
 
   private InputValidator() {}
-
-  /** Returns the role name unchanged when it is 1 to 64 printable ASCII characters. */
-  static String validateRoleName(String roleName) {
-    String problem = roleNameProblem(roleName);
-    if (problem != null) {
-      throw new InvalidArgumentException(problem);
-    }
-    return roleName;
-  }
-
-  /** Whether the name is a valid role name; the non-throwing form of the validator. */
-  static boolean isValidRoleName(String roleName) {
-    return roleNameProblem(roleName) == null;
-  }
-
-  private static String roleNameProblem(String roleName) {
-    if (StringUtils.isBlank(roleName)) {
-      return "role name is required";
-    }
-    if (roleName.length() > MAX_ROLE_NAME_LENGTH) {
-      return "role name must be at most " + MAX_ROLE_NAME_LENGTH + " characters";
-    }
-    for (int i = 0; i < roleName.length(); i++) {
-      char c = roleName.charAt(i);
-      if (c < FIRST_PRINTABLE || c > LAST_PRINTABLE) {
-        return "role name must contain only printable ASCII characters without whitespace";
-      }
-    }
-    return null;
-  }
 
   /** Returns the policy name unchanged when it matches the supported character set. */
   static String validatePolicyName(String policyName) {
@@ -74,8 +41,8 @@ final class InputValidator {
 
   /**
    * Chooses the role named by a request that carries both {@code roleName} and {@code
-   * identityName}: the one that is non-blank, which must agree when both are. The result is
-   * validated as a role name.
+   * identityName}: the one that is non-blank, which must agree when both are. The name is not
+   * checked further; the service decides what a valid role name is.
    */
   static String selectRoleName(String roleName, String identityName) {
     boolean hasRole = StringUtils.isNotBlank(roleName);
@@ -86,6 +53,6 @@ final class InputValidator {
     if (hasRole && hasIdentity && !roleName.equals(identityName)) {
       throw new InvalidArgumentException("roleName and identityName must refer to the same role");
     }
-    return validateRoleName(hasRole ? roleName : identityName);
+    return hasRole ? roleName : identityName;
   }
 }
