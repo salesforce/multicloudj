@@ -62,6 +62,10 @@ public abstract class AbstractIamIT {
       return "storage:GetObject";
     }
 
+    default List<String> getRecordingCaptureHeaders() {
+      return List.of();
+    }
+
     /**
      * Role name for getInlinePolicyDetails (and similar) when the API requires it. Unused for AWS
      * (identity is used); required for GCP (e.g. "roles/storage.objectViewer").
@@ -106,7 +110,11 @@ public abstract class AbstractIamIT {
     String testClassName = testInfo.getTestClass().map(Class::getSimpleName).orElse("Unknown");
     String testMethodName =
         testInfo.getTestMethod().map(java.lang.reflect.Method::getName).orElse("unknown");
-    TestsUtil.startWireMockRecording(harness.getIamEndpoint(), testClassName, testMethodName);
+    TestsUtil.startWireMockRecording(
+        harness.getIamEndpoint(),
+        testClassName,
+        testMethodName,
+        harness.getRecordingCaptureHeaders());
     iam = harness.createIamDriver();
     iamClient = new IamClient(iam);
   }
