@@ -1,0 +1,40 @@
+{
+  "id" : "0d0c9f15-6f11-4a7d-8cdf-dfbe6596e524",
+  "name" : "AliIamIT_testDeleteIdentity-POST-3",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "GetRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "1"
+      }
+    },
+    "queryParameters" : {
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-identityDelete"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Role\":{\"UpdateDate\":\"2026-12-19T01:32:49Z\",\"MaxSessionDuration\":3600,\"RoleName\":\"multicloudj-it-identityDelete\",\"Description\":\"Test identity for delete operation\",\"AssumeRolePolicyDocument\":\"{\\n    \\\"Statement\\\": [{\\n            \\\"Action\\\": \\\"sts:AssumeRole\\\",\\n            \\\"Effect\\\": \\\"Allow\\\",\\n            \\\"Principal\\\": {\\\"RAM\\\": [\\\"acs:ram::1099202394511537:root\\\"]}}],\\n    \\\"Version\\\": \\\"1\\\"}\",\"AllowConsoleLogin\":true,\"Arn\":\"acs:ram::1099202394511537:role/multicloudj-it-identitydelete\",\"IsServiceLinkedRole\":false,\"CreateDate\":\"2026-12-19T01:32:49Z\",\"RoleId\":\"300122702041326278\",\"RolePrincipalName\":\"multicloudj-it-identityDelete@role.1099202394511537.onaliyunservice.com\"},\"RequestId\":\"01A28BEE-2639-5610-A421-BE176349F9F6\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "7WL1Q16xJKBNbg2AsDCGu2Q8",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-2639-5610-A421-BE176349F9F6",
+      "Date" : "Sat, 19 Dec 2026 01:32:50 GMT",
+      "x-acs-trace-id" : "5a57ab3a2babe6200bf38e5290ed1380",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "0d0c9f15-6f11-4a7d-8cdf-dfbe6596e524",
+  "persistent" : true,
+  "insertionIndex" : 61
+}

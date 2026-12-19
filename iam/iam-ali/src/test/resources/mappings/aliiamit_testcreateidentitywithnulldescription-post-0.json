@@ -1,0 +1,40 @@
+{
+  "id" : "3b84faa5-8643-4279-b6c3-f09acf7c2a6e",
+  "name" : "AliIamIT_testCreateIdentityWithNullDescription-POST-0",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "DeleteRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "1"
+      }
+    },
+    "queryParameters" : {
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-identityNoDesc"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"RequestId\":\"01A28BEE-2045-5A96-8935-083423567DB8\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "5dKTikCirnHigwjJ0dV7i3g2",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-2045-5A96-8935-083423567DB8",
+      "Date" : "Sat, 19 Dec 2026 01:32:48 GMT",
+      "x-acs-trace-id" : "3fcb347294c3ef24bb61393cf09e0475",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "3b84faa5-8643-4279-b6c3-f09acf7c2a6e",
+  "persistent" : true,
+  "insertionIndex" : 52
+}

@@ -1,0 +1,55 @@
+{
+  "id" : "80e90e71-3e05-40de-9036-562790dfb474",
+  "name" : "AliIamIT_testGetInlinePolicyDetails-POST-5",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "CreatePolicy"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "4"
+      }
+    },
+    "queryParameters" : {
+      "Description" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj inline policy; role=multicloudj-it-role; policy=multicloudj-it-policy"
+        } ]
+      },
+      "PolicyName" : {
+        "hasExactly" : [ {
+          "equalTo" : "mcj-67a102feec01-multicloudj-it-policy"
+        } ]
+      },
+      "PolicyDocument" : {
+        "hasExactly" : [ {
+          "equalTo" : "{\"Version\":\"1\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"oss:GetObject\"],\"Resource\":[\"acs:oss:*:*:multicloudj-it-bucket/*\"]}]}"
+        } ]
+      },
+      "Tag" : {
+        "hasExactly" : [ {
+          "equalTo" : "[{\"Value\":\"inline-policy\",\"Key\":\"multicloudj-managed\"},{\"Value\":\"multicloudj-it-role\",\"Key\":\"multicloudj-role\"},{\"Value\":\"multicloudj-it-policy\",\"Key\":\"multicloudj-policy\"}]"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Policy\":{\"PolicyType\":\"Custom\",\"Description\":\"multicloudj inline policy; role=multicloudj-it-role; policy=multicloudj-it-policy\",\"DefaultVersion\":\"v1\",\"PolicyName\":\"mcj-67a102feec01-multicloudj-it-policy\",\"CreateDate\":\"2026-12-19T01:32:14Z\"},\"RequestId\":\"01A28BED-9C0D-5EF2-A576-DAEA96355DC7\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "23d0muaBs226xFX0UX+PLMw5",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BED-9C0D-5EF2-A576-DAEA96355DC7",
+      "Date" : "Sat, 19 Dec 2026 01:32:15 GMT",
+      "x-acs-trace-id" : "803f50ae8c04468783a62ddecd47aedf",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "80e90e71-3e05-40de-9036-562790dfb474",
+  "persistent" : true,
+  "insertionIndex" : 6
+}

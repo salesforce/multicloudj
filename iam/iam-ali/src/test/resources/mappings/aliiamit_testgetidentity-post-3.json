@@ -1,0 +1,42 @@
+{
+  "id" : "6fce9a59-f921-443d-8af8-7444d4ae050b",
+  "name" : "AliIamIT_testGetIdentity-POST-3",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "GetRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "1"
+      }
+    },
+    "queryParameters" : {
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-identityGet"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Role\":{\"UpdateDate\":\"2026-12-19T01:32:59Z\",\"MaxSessionDuration\":3600,\"RoleName\":\"multicloudj-it-identityGet\",\"Description\":\"Test identity for get operation\",\"AssumeRolePolicyDocument\":\"{\\n    \\\"Statement\\\": [{\\n            \\\"Action\\\": \\\"sts:AssumeRole\\\",\\n            \\\"Effect\\\": \\\"Allow\\\",\\n            \\\"Principal\\\": {\\\"RAM\\\": [\\\"acs:ram::1099202394511537:root\\\"]}}],\\n    \\\"Version\\\": \\\"1\\\"}\",\"AllowConsoleLogin\":true,\"Arn\":\"acs:ram::1099202394511537:role/multicloudj-it-identityget\",\"IsServiceLinkedRole\":false,\"CreateDate\":\"2026-12-19T01:32:59Z\",\"RoleId\":\"300647889055992537\",\"RolePrincipalName\":\"multicloudj-it-identityGet@role.1099202394511537.onaliyunservice.com\"},\"RequestId\":\"01A28BEE-534F-5ABF-B45B-E1AA74BE1347\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "7oUaiQMyoBLRqMRNwVKI15g6",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-534F-5ABF-B45B-E1AA74BE1347",
+      "Date" : "Sat, 19 Dec 2026 01:33:01 GMT",
+      "x-acs-trace-id" : "a54e848c5e0480e0f98dadb48da2a60c",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "6fce9a59-f921-443d-8af8-7444d4ae050b",
+  "persistent" : true,
+  "scenarioName" : "scenario-1-",
+  "requiredScenarioState" : "scenario-1--2",
+  "insertionIndex" : 78
+}

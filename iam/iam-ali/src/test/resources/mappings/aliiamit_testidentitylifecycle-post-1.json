@@ -1,0 +1,50 @@
+{
+  "id" : "0ceff6d3-e0b4-48e8-8959-bcc323d9473a",
+  "name" : "AliIamIT_testIdentityLifecycle-POST-1",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "ListPolicies"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "PolicyType" : {
+        "hasExactly" : [ {
+          "equalTo" : "Custom"
+        } ]
+      },
+      "MaxItems" : {
+        "hasExactly" : [ {
+          "equalTo" : "1000"
+        } ]
+      },
+      "Tag" : {
+        "hasExactly" : [ {
+          "equalTo" : "[{\"Value\":\"inline-policy\",\"Key\":\"multicloudj-managed\"},{\"Value\":\"multicloudj-it-identityLifeCycle\",\"Key\":\"multicloudj-role\"}]"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Policies\":{\"Policy\":[]},\"RequestId\":\"01A28BED-CC35-5479-9FF6-82142C884636\",\"IsTruncated\":false}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "9eeL5zrAeWrAU+DzlgpPMSw7",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BED-CC35-5479-9FF6-82142C884636",
+      "Date" : "Sat, 19 Dec 2026 01:32:27 GMT",
+      "x-acs-trace-id" : "3604959cba21deb2e71c985225517dbd",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "0ceff6d3-e0b4-48e8-8959-bcc323d9473a",
+  "persistent" : true,
+  "insertionIndex" : 17
+}

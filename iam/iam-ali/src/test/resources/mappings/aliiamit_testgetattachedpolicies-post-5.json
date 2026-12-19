@@ -1,0 +1,44 @@
+{
+  "id" : "34ef3e8f-120c-4a69-93a0-79eda8fa8f5e",
+  "name" : "AliIamIT_testGetAttachedPolicies-POST-5",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "GetPolicy"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "PolicyType" : {
+        "hasExactly" : [ {
+          "equalTo" : "Custom"
+        } ]
+      },
+      "PolicyName" : {
+        "hasExactly" : [ {
+          "equalTo" : "mcj-67a102feec01-multicloudj-it-policy"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 404,
+    "body" : "{\"RequestId\":\"01A28BEE-033D-567F-BBAC-ED7F03821578\",\"HostId\":\"ram.aliyuncs.com\",\"Code\":\"EntityNotExist.Policy\",\"Message\":\"The policy does not exist: mcj-67a102feec01-multicloudj-it-policy\",\"Recommend\":\"https://api.aliyun.com/troubleshoot?q=EntityNotExist.Policy&product=Ram&requestId=01A28BEE-033D-567F-BBAC-ED7F03821578\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-033D-567F-BBAC-ED7F03821578",
+      "Date" : "Sat, 19 Dec 2026 01:32:41 GMT",
+      "x-acs-trace-id" : "f2813fc090c68d1d02a29b59cd373914",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "34ef3e8f-120c-4a69-93a0-79eda8fa8f5e",
+  "persistent" : true,
+  "insertionIndex" : 49
+}
