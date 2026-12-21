@@ -10,6 +10,7 @@ import com.aliyuncs.http.FormatType;
 import com.aliyuncs.http.MethodType;
 import com.aliyuncs.http.ProtocolType;
 import com.google.auto.service.AutoService;
+import com.salesforce.multicloudj.common.ali.SessionCredentialsValidator;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
@@ -26,6 +27,7 @@ import java.net.http.HttpRequest;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.apache.commons.lang3.StringUtils;
 
 @AutoService(AbstractStsUtilities.class)
@@ -60,7 +62,14 @@ public class AliStsUtilities extends AbstractStsUtilities<AliStsUtilities> {
     try {
       if (credentialsOverrider != null
           && credentialsOverrider.getType() == CredentialsType.SESSION) {
-        StsCredentials stsCredentials = credentialsOverrider.getSessionCredentials();
+        Supplier<StsCredentials> credentialsSupplier =
+            credentialsOverrider.getSessionCredentialsSupplier();
+        // The refreshing supplier is asked on every signing; it returns its cached credentials
+        // until a refresh is due.
+        StsCredentials stsCredentials =
+            credentialsSupplier != null
+                ? SessionCredentialsValidator.requireSigningFields(credentialsSupplier.get())
+                : credentialsOverrider.getSessionCredentials();
         credentials =
             new BasicSessionCredentials(
                 stsCredentials.getAccessKeyId(),

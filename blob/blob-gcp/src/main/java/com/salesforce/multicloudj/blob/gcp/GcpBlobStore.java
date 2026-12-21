@@ -98,7 +98,9 @@ import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.CommonErrorCodeMapping;
 import com.salesforce.multicloudj.common.gcp.GcpConstants;
 import com.salesforce.multicloudj.common.gcp.GcpCredentialsProvider;
+import com.salesforce.multicloudj.common.gcp.GcpRequestMetricsHttpTransport;
 import com.salesforce.multicloudj.common.gcp.GcpRetryClassifier;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.provider.Provider;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -106,6 +108,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URL;
@@ -147,6 +150,9 @@ import org.apache.http.impl.client.HttpClientBuilder;
 @AutoService(AbstractBlobStore.class)
 public class GcpBlobStore extends AbstractBlobStore {
 
+  /** Uploads up to this size use a single multipart request instead of a resumable session. */
+  static final int SINGLE_REQUEST_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
+
   private static final String OBJECT_KEY_DIRECTORY_PREFIX_REGEX = "^.*/";
 
   private final Storage storage;
@@ -155,6 +161,7 @@ public class GcpBlobStore extends AbstractBlobStore {
   private final TransferManager transferManager;
   private final CloseableHttpClient ownedHttpClient;
   private final GcpTransformer transformer;
+  private final boolean singleRequestUploadEnabled;
   private final GcpAccessTokenSigner accessTokenSigner = new GcpAccessTokenSigner();
   private static final String TAG_PREFIX = "gcp-tag-";
   private static final OffsetDateTime DISABLED_EXPIRATION =
@@ -191,6 +198,7 @@ public class GcpBlobStore extends AbstractBlobStore {
     this.multipartUploadClient = mpuClient;
     this.transferManager = transferManager;
     this.transformer = builder.transformerSupplier.get(bucket);
+    this.singleRequestUploadEnabled = Boolean.TRUE.equals(builder.getSingleRequestUploadEnabled());
     this.ownedHttpClient = builder.ownedHttpClient;
     builder.ownedHttpClient = null;
   }
@@ -211,10 +219,37 @@ public class GcpBlobStore extends AbstractBlobStore {
     }
   }
 
+  /** When opted in, small uploads without a caller checksum skip the resumable session. */
+  private boolean canUploadInSingleRequest(UploadRequest uploadRequest) {
+    // storage.create recomputes MD5/CRC32C itself, so a caller-supplied checksum needs createFrom.
+    return singleRequestUploadEnabled && StringUtils.isEmpty(uploadRequest.getChecksumValue());
+  }
+
+  /** The client retries this request on transient errors only when createIfAbsent is set. */
+  private UploadResponse uploadInSingleRequest(UploadRequest uploadRequest, byte[] content) {
+    Blob blob =
+        storage.create(
+            transformer.toBlobInfo(uploadRequest),
+            content,
+            transformer.getBlobTargetOptions(uploadRequest));
+    return transformer.toUploadResponse(blob);
+  }
+
   @Override
   protected UploadResponse doUpload(UploadRequest uploadRequest, InputStream inputStream) {
     rejectUnsupportedChecksum(uploadRequest.getChecksumAlgorithm());
     try {
+      long declared = uploadRequest.getContentLength();
+      if (canUploadInSingleRequest(uploadRequest)
+          && declared > 0
+          && declared <= SINGLE_REQUEST_UPLOAD_MAX_BYTES) {
+        // One byte past the declared length detects a stream longer than declared.
+        byte[] head = inputStream.readNBytes((int) declared + 1);
+        if (head.length <= declared) {
+          return uploadInSingleRequest(uploadRequest, head);
+        }
+        inputStream = new SequenceInputStream(new ByteArrayInputStream(head), inputStream);
+      }
       // createFrom returns the committed Blob with server-populated generation, crc32c, and etag
       // already set, so the response can be built directly from it without a follow-up get().
       Blob blob =
@@ -231,6 +266,10 @@ public class GcpBlobStore extends AbstractBlobStore {
   @Override
   protected UploadResponse doUpload(UploadRequest uploadRequest, byte[] content) {
     rejectUnsupportedChecksum(uploadRequest.getChecksumAlgorithm());
+    if (canUploadInSingleRequest(uploadRequest)
+        && content.length <= SINGLE_REQUEST_UPLOAD_MAX_BYTES) {
+      return uploadInSingleRequest(uploadRequest, content);
+    }
     try {
       Blob blob =
           storage.createFrom(
@@ -1966,11 +2005,36 @@ public class GcpBlobStore extends AbstractBlobStore {
       return buildHttpStorageOptions(builder).getService();
     }
 
+    /**
+     * Returns the HTTP transport options for an HTTP/JSON or XML-API client, or {@code null} when
+     * neither connection settings nor metrics require overriding the SDK's default transport.
+     * With metrics enabled, every transport the client creates records each request it sends.
+     */
+    private static HttpTransportOptions httpTransportOptions(Builder builder) {
+      ClientMetrics metrics = builder.getOrCreateClientMetrics();
+      if (!shouldConfigureHttpClient(builder) && !metrics.isEnabled()) {
+        return null;
+      }
+      HttpTransportOptions base =
+          shouldConfigureHttpClient(builder)
+              ? buildTransportOptions(builder)
+              : HttpTransportOptions.newBuilder().build();
+      if (!metrics.isEnabled()) {
+        return base;
+      }
+      return base.toBuilder()
+          .setHttpTransportFactory(
+              GcpRequestMetricsHttpTransport.wrap(
+                  base.getHttpTransportFactory(), metrics, GcsRequestNames::describe))
+          .build();
+    }
+
     /** Builds HTTP/JSON transport StorageOptions for the main storage client. */
     private static StorageOptions buildHttpStorageOptions(Builder builder) {
       StorageOptions.Builder storageOptionsBuilder = StorageOptions.newBuilder();
-      if (shouldConfigureHttpClient(builder)) {
-        storageOptionsBuilder.setTransportOptions(buildTransportOptions(builder));
+      HttpTransportOptions transportOptions = httpTransportOptions(builder);
+      if (transportOptions != null) {
+        storageOptionsBuilder.setTransportOptions(transportOptions);
       }
       applyCommonStorageOptions(builder, storageOptionsBuilder);
       return storageOptionsBuilder.build();
@@ -2017,8 +2081,9 @@ public class GcpBlobStore extends AbstractBlobStore {
      */
     private static MultipartUploadClient buildMultipartUploadClient(Builder builder) {
       HttpStorageOptions.Builder storageOptionsBuilder = HttpStorageOptions.http();
-      if (shouldConfigureHttpClient(builder)) {
-        storageOptionsBuilder.setTransportOptions(buildTransportOptions(builder));
+      HttpTransportOptions transportOptions = httpTransportOptions(builder);
+      if (transportOptions != null) {
+        storageOptionsBuilder.setTransportOptions(transportOptions);
       }
 
       String endpoint = normalizeEndpoint(builder.getEndpoint());

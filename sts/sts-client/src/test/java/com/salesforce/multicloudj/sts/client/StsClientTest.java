@@ -20,14 +20,24 @@ import java.net.URI;
 import java.util.Iterator;
 import java.util.List;
 import java.util.ServiceLoader;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 public class StsClientTest {
+  // SLF4J discovers its provider through ServiceLoader the first time a logger is created. Bind
+  // it before any test statically mocks ServiceLoader, otherwise that lookup returns null and
+  // logging, including ClientMetrics initialization, fails for the rest of the JVM.
+  @BeforeAll
+  static void bindLoggingBeforeServiceLoaderIsMocked() {
+    LoggerFactory.getILoggerFactory();
+  }
+
   @Test
   public void testStsClient() {
     AbstractSts mockProvider = mock(AbstractSts.class);

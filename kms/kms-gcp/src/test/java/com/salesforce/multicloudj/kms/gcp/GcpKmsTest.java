@@ -42,6 +42,7 @@ import com.google.cloud.kms.v1.ImportJob.ImportJobState;
 import com.google.cloud.kms.v1.ImportJob.ImportMethod;
 import com.google.cloud.kms.v1.KeyManagementServiceClient;
 import com.google.cloud.kms.v1.KeyManagementServiceClient.ListCryptoKeyVersionsPagedResponse;
+import com.google.cloud.kms.v1.KeyManagementServiceSettings;
 import com.google.cloud.kms.v1.UpdateCryptoKeyPrimaryVersionRequest;
 import com.google.cloud.kms.v1.UpdateCryptoKeyRequest;
 import com.google.cloud.kms.v1.UpdateCryptoKeyVersionRequest;
@@ -83,6 +84,10 @@ import com.salesforce.multicloudj.kms.model.PrincipalType;
 import com.salesforce.multicloudj.kms.model.ProtectionLevel;
 import com.salesforce.multicloudj.kms.model.WrappingAlgorithm;
 import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
+import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import com.salesforce.multicloudj.sts.model.CredentialsType;
+import com.salesforce.multicloudj.sts.model.StsCredentials;
+import java.io.IOException;
 import java.net.URI;
 import java.security.KeyPairGenerator;
 import java.time.Duration;
@@ -1073,49 +1078,58 @@ class GcpKmsTest {
   // ---- retry configuration ----
 
   @Test
-  void retryConfigOverridesTheBaseRetrySettings() {
-    RetrySettings base =
-        RetrySettings.newBuilder()
-            .setMaxAttempts(2)
-            .setInitialRetryDelayDuration(Duration.ofMillis(5))
-            .setMaxRetryDelayDuration(Duration.ofMillis(50))
-            .setRetryDelayMultiplier(1.5)
-            .setTotalTimeoutDuration(Duration.ofSeconds(30))
-            .build();
+  void exponentialRetryConfigWithoutMultiplierBuildsClientSettings() throws IOException {
+    KeyManagementServiceSettings.Builder builder =
+        KeyManagementServiceSettings.newHttpJsonBuilder();
 
-    RetrySettings fixed =
-        GcpKms.toRetrySettings(
-            base,
-            RetryConfig.builder()
-                .mode(RetryConfig.Mode.FIXED)
-                .maxAttempts(4)
-                .fixedDelayMillis(200)
-                .totalTimeout(10_000L)
-                .attemptTimeout(2_000L)
-                .build());
+    GcpKms.applyRetryConfig(
+        builder,
+        RetryConfig.builder()
+            .mode(RetryConfig.Mode.EXPONENTIAL)
+            .maxAttempts(4)
+            .initialDelayMillis(100)
+            .maxDelayMillis(900)
+            .build());
 
-    assertEquals(4, fixed.getMaxAttempts());
-    assertEquals(Duration.ofMillis(200), fixed.getInitialRetryDelayDuration());
-    assertEquals(Duration.ofMillis(200), fixed.getMaxRetryDelayDuration());
-    assertEquals(1.0, fixed.getRetryDelayMultiplier());
-    assertEquals(Duration.ofSeconds(10), fixed.getTotalTimeoutDuration());
-    assertEquals(Duration.ofSeconds(2), fixed.getInitialRpcTimeoutDuration());
-    assertEquals(Duration.ofSeconds(2), fixed.getMaxRpcTimeoutDuration());
+    RetrySettings encrypt = builder.build().encryptSettings().getRetrySettings();
+    assertEquals(4, encrypt.getMaxAttempts());
+    assertEquals(Duration.ofMillis(100), encrypt.getInitialRetryDelayDuration());
+    assertEquals(2.0, encrypt.getRetryDelayMultiplier());
+    assertEquals(Duration.ofMillis(900), encrypt.getMaxRetryDelayDuration());
+    assertEquals(Duration.ZERO, encrypt.getTotalTimeoutDuration());
+  }
 
-    RetrySettings exponential =
-        GcpKms.toRetrySettings(
-            base,
-            RetryConfig.builder()
-                .mode(RetryConfig.Mode.EXPONENTIAL)
-                .initialDelayMillis(100)
-                .multiplier(3.0)
-                .maxDelayMillis(900)
-                .build());
+  @Test
+  void builtClientRetriesPerRetryConfig() {
+    WireMockServer server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+    server.start();
+    try {
+      server.stubFor(WireMock.any(WireMock.anyUrl()).willReturn(WireMock.status(503)));
+      StsCredentials sessionCredentials = new StsCredentials("key-id", "secret", "token");
+      GcpKms built =
+          new GcpKms.Builder()
+              .withKeyContainer(KEY_RING)
+              .withEndpoint(URI.create("http://localhost:" + server.port()))
+              .withCredentialsOverrider(
+                  new CredentialsOverrider.Builder(CredentialsType.SESSION)
+                      .withSessionCredentials(sessionCredentials)
+                      .build())
+              .withRetryConfig(
+                  RetryConfig.builder()
+                      .mode(RetryConfig.Mode.FIXED)
+                      .maxAttempts(3)
+                      .fixedDelayMillis(1)
+                      .build())
+              .build();
+      try {
+        assertThrows(ApiException.class, () -> built.doEnableKey(keyRef("my-key")));
+      } finally {
+        built.close();
+      }
 
-    assertEquals(2, exponential.getMaxAttempts());
-    assertEquals(Duration.ofMillis(100), exponential.getInitialRetryDelayDuration());
-    assertEquals(3.0, exponential.getRetryDelayMultiplier());
-    assertEquals(Duration.ofMillis(900), exponential.getMaxRetryDelayDuration());
-    assertEquals(Duration.ofSeconds(30), exponential.getTotalTimeoutDuration());
+      assertEquals(3, server.getAllServeEvents().size());
+    } finally {
+      server.stop();
+    }
   }
 }

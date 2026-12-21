@@ -40,19 +40,15 @@ final class AwsRdsIamTokenProvider {
   }
 
   String token(ConnectionContext context) {
-    return sign(context);
-  }
-
-  private String sign(ConnectionContext context) {
     String region = option(context, "authRegion", option(context, "region", null));
     if (region == null || region.isBlank()) {
       region = this.region.get();
     }
     if (context.hosts().isEmpty()) {
-      throw new IllegalStateException("AWS IAM requires a JDBC target");
+      throw new IllegalArgumentException("AWS IAM requires a JDBC target");
     }
     if (context.hosts().size() > 1 && context.option("authHost") == null) {
-      throw new IllegalStateException(
+      throw new IllegalArgumentException(
           "Multi-host IAM requires an explicit multicloudj.jdbc.authHost");
     }
     String host = option(context, "authHost", context.hosts().get(0).hostname());
@@ -60,16 +56,16 @@ final class AwsRdsIamTokenProvider {
     String configuredPort =
         option(context, "authPort", Integer.toString(context.hosts().get(0).port()));
     if (user == null || user.isBlank()) {
-      throw new IllegalStateException("AWS IAM requires a username");
+      throw new IllegalArgumentException("AWS IAM requires a username");
     }
     int port;
     try {
       port = Integer.parseInt(configuredPort);
     } catch (NumberFormatException e) {
-      throw new IllegalStateException("multicloudj.jdbc.authPort must be 1..65535");
+      throw new IllegalArgumentException("multicloudj.jdbc.authPort must be 1..65535");
     }
     if (port < 1 || port > 65535) {
-      throw new IllegalStateException("multicloudj.jdbc.authPort must be 1..65535");
+      throw new IllegalArgumentException("multicloudj.jdbc.authPort must be 1..65535");
     }
     return signer.apply(
         GenerateAuthenticationTokenRequest.builder()

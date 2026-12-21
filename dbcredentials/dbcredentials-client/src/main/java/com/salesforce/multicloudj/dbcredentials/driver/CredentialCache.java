@@ -1,11 +1,13 @@
 package com.salesforce.multicloudj.dbcredentials.driver;
 
 import com.salesforce.multicloudj.common.exceptions.DeadlineExceededException;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -15,7 +17,7 @@ import java.util.concurrent.TimeoutException;
 public final class CredentialCache {
   @FunctionalInterface
   public interface Loader {
-    DbCredentials load() throws SubstrateSdkException;
+    DbCredentials load();
   }
 
   private static final class Entry {
@@ -34,16 +36,14 @@ public final class CredentialCache {
 
   public CredentialCache(Clock clock, int capacity) {
     if (capacity < 1) {
-      throw new com.salesforce.multicloudj.common.exceptions.InvalidArgumentException(
-          "Cache capacity must be positive");
+      throw new InvalidArgumentException("Cache capacity must be positive");
     }
     this.clock = clock;
     this.capacity = capacity;
   }
 
   public DbCredentials resolve(
-      Object identity, ConnectionContext context, RefreshMode mode, Loader loader)
-      throws SubstrateSdkException {
+      Object identity, ConnectionContext context, RefreshMode mode, Loader loader) {
     Entry entry;
     CompletableFuture<DbCredentials> future;
     boolean owner;
@@ -77,7 +77,6 @@ public final class CredentialCache {
                 && (entry.value.expiresAt() == null
                     || clock.instant().isBefore(entry.value.expiresAt()));
         if (fresh && (mode == RefreshMode.CACHED || changed)) {
-
           return entry.value;
         }
         future = entry.inFlight;
@@ -86,37 +85,25 @@ public final class CredentialCache {
           entry.value = null;
           future = new CompletableFuture<>();
           entry.inFlight = future;
-
-        } else {
-
         }
       }
     }
     if (owner) {
       try {
-        context.deadline().remainingNanos();
+        context.deadline().check();
         DbCredentials value = loader.load();
-        context.deadline().remainingNanos();
+        context.deadline().check();
         synchronized (entry) {
           entry.value = value;
           entry.loadedAt = clock.millis();
-          if (entry.inFlight == future) {
-            entry.inFlight = null;
-          }
         }
         future.complete(value);
         return value;
-      } catch (RuntimeException failure) {
-
-        synchronized (entry) {
-          if (entry.inFlight == future) {
-            entry.inFlight = null;
-          }
-        }
+      } catch (Throwable failure) {
+        // Waiters block on this future, so every failure, including an Error, must complete it.
         future.completeExceptionally(failure);
         throw failure;
       } finally {
-
         synchronized (entry) {
           if (entry.inFlight == future) {
             entry.inFlight = null;
@@ -130,7 +117,7 @@ public final class CredentialCache {
       throw context.deadline().timeout();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new SubstrateSdkException("Credential operation interrupted");
+      throw new SubstrateSdkException("Credential operation interrupted", e);
     } catch (ExecutionException e) {
       if (e.getCause() instanceof DeadlineExceededException && !context.deadline().expired()) {
         return resolve(identity, context, mode, loader);
@@ -138,7 +125,10 @@ public final class CredentialCache {
       if (e.getCause() instanceof RuntimeException nativeFailure) {
         throw nativeFailure;
       }
-      throw new SubstrateSdkException("Credential refresh failed");
+      if (e.getCause() instanceof Error error) {
+        throw error;
+      }
+      throw new SubstrateSdkException("Credential refresh failed", e.getCause());
     }
   }
 
@@ -146,8 +136,8 @@ public final class CredentialCache {
     if (current.version() != null && previous.version() != null) {
       return current.version().equals(previous.version());
     }
-    return java.util.Objects.equals(current.username(), previous.username())
-        && java.util.Objects.equals(current.password(), previous.password())
-        && java.util.Objects.equals(current.expiresAt(), previous.expiresAt());
+    return Objects.equals(current.username(), previous.username())
+        && Objects.equals(current.password(), previous.password())
+        && Objects.equals(current.expiresAt(), previous.expiresAt());
   }
 }

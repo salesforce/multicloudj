@@ -1,15 +1,18 @@
 package com.salesforce.multicloudj.blob.driver;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.common.provider.SdkProvider;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.common.service.SdkService;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import io.opentelemetry.api.OpenTelemetry;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
+import lombok.AccessLevel;
 import lombok.Getter;
 
 @Getter
@@ -43,7 +46,15 @@ public abstract class BlobStoreBuilder<T extends SdkService> implements SdkProvi
   private Boolean useEnvironmentVariableProxyValues;
   private String quotaProjectId;
   private TracingPolicy tracingPolicy;
+  private Boolean metricsEnabled;
+  private String serviceId;
+  private OpenTelemetry openTelemetry;
+
+  @Getter(AccessLevel.NONE)
+  private ClientMetrics clientMetrics;
+
   private Boolean grpcEnabled;
+  private Boolean singleRequestUploadEnabled;
 
   public BlobStoreBuilder<T> providerId(String providerId) {
     this.providerId = providerId;
@@ -400,6 +411,68 @@ public abstract class BlobStoreBuilder<T extends SdkService> implements SdkProvi
   }
 
   /**
+   * Enables or disables metrics for this client: one measurement per client operation and one
+   * per network request the provider SDK sends. When not set, the global default applies (see
+   * {@link com.salesforce.multicloudj.common.observability.MultiCloudJObservability}).
+   *
+   * @param metricsEnabled whether to record metrics, or null for the global default
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withMetricsEnabled(Boolean metricsEnabled) {
+    this.metricsEnabled = metricsEnabled;
+    return this;
+  }
+
+  /**
+   * Sets the ID of the calling service, recorded as {@code service_id} on every metric. A
+   * per-call {@link com.salesforce.multicloudj.common.observability.OperationContext} service ID
+   * takes precedence for that call. When neither is set, metrics carry no {@code service_id}, and
+   * the OpenTelemetry resource's {@code service.name} identifies the service.
+   *
+   * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withServiceId(String serviceId) {
+    this.serviceId = ClientMetrics.validateServiceId(serviceId);
+    return this;
+  }
+
+  /**
+   * Sets the OpenTelemetry instance metrics are recorded to. When not set, metrics go to the
+   * globally registered instance once the application registers one; measurements taken
+   * before then are dropped, and building the client does not register a global.
+   *
+   * @param openTelemetry the OpenTelemetry instance
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withOpenTelemetry(OpenTelemetry openTelemetry) {
+    this.openTelemetry = openTelemetry;
+    return this;
+  }
+
+  /**
+   * Returns the metrics for the client this builder builds, creating them on first use. Provider
+   * implementations call this while constructing their native clients so the request hooks they
+   * install and the store share one instance.
+   *
+   * @return the client's metrics, disabled unless metrics were enabled
+   */
+  public ClientMetrics getOrCreateClientMetrics() {
+    if (clientMetrics == null) {
+      clientMetrics =
+          ClientMetrics.builder()
+              .enabled(metricsEnabled)
+              .sdkService("blob")
+              .providerId(providerId)
+              .region(region)
+              .serviceId(serviceId)
+              .openTelemetry(openTelemetry)
+              .build();
+    }
+    return clientMetrics;
+  }
+
+  /**
    * Method to request gRPC transport for the storage client. Providers whose underlying SDK
    * supports gRPC will use it instead of the default HTTP/JSON transport; providers without gRPC
    * support ignore this setting.
@@ -417,6 +490,26 @@ public abstract class BlobStoreBuilder<T extends SdkService> implements SdkProvi
    */
   public BlobStoreBuilder<T> withGrpcEnabled(Boolean grpcEnabled) {
     this.grpcEnabled = grpcEnabled;
+    return this;
+  }
+
+  /**
+   * Method to request that small uploads be sent in a single request. Providers that open an
+   * upload session before sending data will send small uploads in one request instead; providers
+   * that already upload in a single request ignore this setting.
+   *
+   * <p>When left unset (the default), uploads behave as before, so existing callers see no
+   * behavior change.
+   *
+   * <p>Retry note: a single-request upload may not be retried on transient failures unless the
+   * upload is conditional (for example {@code createIfAbsent}), because the provider SDK treats an
+   * unconditional single-request write as non-idempotent.
+   *
+   * @param singleRequestUploadEnabled whether to send small uploads in a single request
+   * @return An instance of self
+   */
+  public BlobStoreBuilder<T> withSingleRequestUploadEnabled(Boolean singleRequestUploadEnabled) {
+    this.singleRequestUploadEnabled = singleRequestUploadEnabled;
     return this;
   }
 }

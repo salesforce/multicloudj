@@ -1,16 +1,13 @@
 package com.salesforce.multicloudj.dbcredentials.aws;
 
-import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
-import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
-import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.dbcredentials.driver.AbstractDbCredentials;
 import com.salesforce.multicloudj.dbcredentials.driver.ConnectionContext;
 import com.salesforce.multicloudj.dbcredentials.driver.DbCredentials;
 import com.salesforce.multicloudj.dbcredentials.driver.RefreshMode;
 import java.time.Instant;
 import java.util.function.Function;
-import software.amazon.awssdk.core.exception.SdkClientException;
 
 /** Signs short-lived database credentials using the standard SDK identity and region chains. */
 public final class AwsDbCredentials extends AbstractDbCredentials {
@@ -21,7 +18,7 @@ public final class AwsDbCredentials extends AbstractDbCredentials {
   }
 
   private AwsDbCredentials(Builder builder) {
-    this(target -> AwsRdsIamTokenProvider.INSTANCE.token(target), builder);
+    this(AwsRdsIamTokenProvider.INSTANCE::token, builder);
   }
 
   AwsDbCredentials(Function<ConnectionContext, String> tokens) {
@@ -46,13 +43,7 @@ public final class AwsDbCredentials extends AbstractDbCredentials {
 
   @Override
   public SubstrateSdkException mapException(Throwable failure) {
-    if (failure instanceof IllegalArgumentException || failure instanceof IllegalStateException) {
-      return new InvalidArgumentException("Invalid database authentication configuration");
-    }
-    if (failure instanceof SdkClientException) {
-      return new UnAuthorizedException("Database identity could not be resolved");
-    }
-    return new UnknownException("Database credential operation failed");
+    return ExceptionHandler.build(ErrorCodeMapping.getException(failure), failure);
   }
 
   @Override

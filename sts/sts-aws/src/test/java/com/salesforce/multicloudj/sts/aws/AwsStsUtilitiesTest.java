@@ -1,6 +1,8 @@
 package com.salesforce.multicloudj.sts.aws;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
+import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.sts.client.StsUtilities;
 import com.salesforce.multicloudj.sts.driver.FlowCollector;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
@@ -16,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -24,6 +27,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -404,6 +409,79 @@ class AwsStsUtilitiesTest {
     Assertions.assertTrue(
         signed.getSignedIdentity().startsWith("https://sts.us-west-2.amazonaws.com/?"),
         signed.getSignedIdentity());
+  }
+
+  @Test
+  void refreshableSessionOverriderSignsWithSuppliedCredentials() {
+    AtomicInteger supplierCalls = new AtomicInteger();
+    StsUtilities utilities =
+        refreshableStsUtil(
+            () -> {
+              supplierCalls.incrementAndGet();
+              return new StsCredentials(
+                  "AKIDSUPPLIED",
+                  "suppliedSecret",
+                  "suppliedToken",
+                  Instant.now().plus(Duration.ofHours(1)));
+            });
+
+    SignedAuthRequest first = utilities.newCloudNativeAuthSignedRequest(sampleRequest());
+    SignedAuthRequest second = utilities.newCloudNativeAuthSignedRequest(sampleRequest());
+
+    Assertions.assertEquals("AKIDSUPPLIED", first.getCredentials().getAccessKeyId());
+    Assertions.assertEquals("suppliedSecret", first.getCredentials().getAccessKeySecret());
+    Assertions.assertEquals("suppliedToken", first.getCredentials().getSecurityToken());
+    Assertions.assertEquals("AKIDSUPPLIED", second.getCredentials().getAccessKeyId());
+    Assertions.assertEquals(1, supplierCalls.get());
+  }
+
+  @Test
+  void refreshableSessionOverriderRejectsBlankAccessKeyIdOrSecret() {
+    Instant expiration = Instant.now().plus(Duration.ofHours(1));
+    StsCredentials[] unusable = {
+      new StsCredentials("", "secret-value", "token-value", expiration),
+      new StsCredentials(null, "secret-value", "token-value", expiration),
+      new StsCredentials("key-id-value", "", "token-value", expiration),
+      new StsCredentials("key-id-value", null, "token-value", expiration)
+    };
+    for (StsCredentials credentials : unusable) {
+      StsUtilities utilities = refreshableStsUtil(() -> credentials);
+
+      UnAuthorizedException thrown =
+          Assertions.assertThrows(
+              UnAuthorizedException.class,
+              () -> utilities.newCloudNativeAuthSignedRequest(sampleRequest()));
+
+      Assertions.assertFalse(thrown.isRetryable());
+      Assertions.assertTrue(thrown.getMessage().contains("access key"), thrown.getMessage());
+      Assertions.assertFalse(thrown.getMessage().contains("secret-value"));
+      Assertions.assertFalse(thrown.getMessage().contains("key-id-value"));
+    }
+  }
+
+  @Test
+  void refreshableSessionOverriderDoesNotFallBackToAmbientCredentialsOnFailure() {
+    StsUtilities utilities =
+        refreshableStsUtil(
+            () -> {
+              throw new IllegalStateException("issuer unavailable");
+            });
+
+    UnknownException thrown =
+        Assertions.assertThrows(
+            UnknownException.class,
+            () -> utilities.newCloudNativeAuthSignedRequest(sampleRequest()));
+    Assertions.assertInstanceOf(IllegalStateException.class, thrown.getCause());
+  }
+
+  private static StsUtilities refreshableStsUtil(Supplier<StsCredentials> supplier) {
+    return StsUtilities.builder("aws")
+        .withRegion(region)
+        .withCredentialsOverrider(
+            new CredentialsOverrider.Builder(CredentialsType.SESSION)
+                .withSessionCredentialsSupplier(supplier)
+                .build())
+        .build();
   }
 
   private static AwsStsUtilities signer(Clock clock) {

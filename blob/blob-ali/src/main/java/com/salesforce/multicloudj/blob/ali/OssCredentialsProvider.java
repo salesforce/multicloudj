@@ -21,6 +21,9 @@ public class OssCredentialsProvider {
 
     switch (overrider.getType()) {
       case SESSION:
+        if (overrider.getSessionCredentialsSupplier() != null) {
+          return new SupplierCredentialsProvider(overrider.getSessionCredentialsSupplier());
+        }
         StsCredentials stsCredentials = overrider.getSessionCredentials();
         return new StaticCredentialsProvider(
             stsCredentials.getAccessKeyId(),

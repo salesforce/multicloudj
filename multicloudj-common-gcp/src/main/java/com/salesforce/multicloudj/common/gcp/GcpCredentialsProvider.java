@@ -28,6 +28,10 @@ public class GcpCredentialsProvider {
     }
     switch (overrider.getType()) {
       case SESSION:
+        Supplier<StsCredentials> credentialsSupplier = overrider.getSessionCredentialsSupplier();
+        if (credentialsSupplier != null) {
+          return new RefreshableSessionCredentials(credentialsSupplier);
+        }
         StsCredentials stsCredentials = overrider.getSessionCredentials();
         return GoogleCredentials.newBuilder()
             .setAccessToken(

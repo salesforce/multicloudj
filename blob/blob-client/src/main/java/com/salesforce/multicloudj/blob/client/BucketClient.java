@@ -39,6 +39,7 @@ import com.salesforce.multicloudj.common.observability.OperationContext;
 import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
+import io.opentelemetry.api.OpenTelemetry;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -68,7 +69,11 @@ public class BucketClient implements AutoCloseable {
     this.blobStore = blobStore;
     this.multiCloudJLogger =
         new MultiCloudJLogger(
-            tracingPolicy, SDK_SERVICE, blobStore != null ? blobStore.getProviderId() : null);
+            tracingPolicy,
+            SDK_SERVICE,
+            blobStore != null ? blobStore.getProviderId() : null,
+            blobStore != null ? blobStore.getClientMetrics() : null,
+            blobStore != null ? blobStore.getServiceId() : null);
   }
 
   public static BlobBuilder builder(String providerId) {
@@ -997,11 +1002,17 @@ public class BucketClient implements AutoCloseable {
       String key,
       String versionId,
       ObjectRetentionConfig config) {
-    try {
-      blobStore.updateObjectRetention(key, versionId, config);
-    } catch (Throwable t) {
-      throw blobStore.mapException(t);
-    }
+    multiCloudJLogger.traceVoidOperation(
+        BlobSpanNames.UPDATE_OBJECT_RETENTION,
+        bucketAttrs(),
+        null,
+        ctx -> {
+          try {
+            blobStore.updateObjectRetention(key, versionId, config);
+          } catch (Throwable t) {
+            propagate(t);
+          }
+        });
   }
 
   /**
@@ -1309,6 +1320,57 @@ public class BucketClient implements AutoCloseable {
      */
     public BlobBuilder withGrpcEnabled(Boolean grpcEnabled) {
       this.blobStoreBuilder.withGrpcEnabled(grpcEnabled);
+      return this;
+    }
+
+    /**
+     * Enables or disables metrics for this client: one measurement per client operation and one
+     * per network request the provider SDK sends. When not set, the global default applies.
+     *
+     * @param metricsEnabled whether to record metrics, or null for the global default
+     * @return An instance of self
+     */
+    public BlobBuilder withMetricsEnabled(Boolean metricsEnabled) {
+      this.blobStoreBuilder.withMetricsEnabled(metricsEnabled);
+      return this;
+    }
+
+    /**
+     * Sets the ID of the calling service, recorded as {@code service_id} on every metric. A
+     * per-call {@code OperationContext} service ID takes precedence for that call. When neither is
+     * set, metrics carry no {@code service_id}, and the OpenTelemetry resource's {@code
+     * service.name} identifies the service.
+     *
+     * @param serviceId 1 to 50 characters of letters, digits, '.', '_' or '-'
+     * @return An instance of self
+     */
+    public BlobBuilder withServiceId(String serviceId) {
+      this.blobStoreBuilder.withServiceId(serviceId);
+      return this;
+    }
+
+    /**
+     * Sets the OpenTelemetry instance metrics are recorded to. When not set, metrics go to the
+     * globally registered instance once the application registers one; measurements taken
+     * before then are dropped, and building the client does not register a global.
+     *
+     * @param openTelemetry the OpenTelemetry instance
+     * @return An instance of self
+     */
+    public BlobBuilder withOpenTelemetry(OpenTelemetry openTelemetry) {
+      this.blobStoreBuilder.withOpenTelemetry(openTelemetry);
+      return this;
+    }
+
+    /**
+     * Method to request that small uploads be sent in a single request. See
+     * {@link BlobStoreBuilder#withSingleRequestUploadEnabled(Boolean)} for the retry trade-off.
+     *
+     * @param singleRequestUploadEnabled whether to send small uploads in a single request
+     * @return An instance of self
+     */
+    public BlobBuilder withSingleRequestUploadEnabled(Boolean singleRequestUploadEnabled) {
+      this.blobStoreBuilder.withSingleRequestUploadEnabled(singleRequestUploadEnabled);
       return this;
     }
 

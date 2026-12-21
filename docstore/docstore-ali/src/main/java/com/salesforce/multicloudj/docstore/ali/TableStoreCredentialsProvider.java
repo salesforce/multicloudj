@@ -14,6 +14,9 @@ public class TableStoreCredentialsProvider {
 
     switch (overrider.getType()) {
       case SESSION:
+        if (overrider.getSessionCredentialsSupplier() != null) {
+          return new SupplierCredentialsProvider(overrider.getSessionCredentialsSupplier());
+        }
         StsCredentials stsCredentials = overrider.getSessionCredentials();
         return CredentialsProviderFactory.newDefaultCredentialProvider(
             stsCredentials.getAccessKeyId(),

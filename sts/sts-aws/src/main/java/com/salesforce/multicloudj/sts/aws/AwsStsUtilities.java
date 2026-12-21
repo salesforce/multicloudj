@@ -4,6 +4,7 @@ import static java.util.concurrent.CompletableFuture.completedFuture;
 
 import com.google.auto.service.AutoService;
 import com.salesforce.multicloudj.common.aws.AwsRetryClassifier;
+import com.salesforce.multicloudj.common.aws.RefreshableSessionCredentialsProvider;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException;
@@ -370,8 +371,14 @@ public class AwsStsUtilities extends AbstractStsUtilities<AwsStsUtilities> {
   }
 
   private StsCredentials getSigningCredentials() {
-    StsCredentials signingCredentials =
-        credentialsOverrider == null ? null : credentialsOverrider.getSessionCredentials();
+    StsCredentials signingCredentials = null;
+    if (credentialsOverrider != null) {
+      signingCredentials =
+          credentialsOverrider.getSessionCredentialsSupplier() != null
+              ? RefreshableSessionCredentialsProvider.requireSigningFields(
+                  credentialsOverrider.getSessionCredentialsSupplier().get())
+              : credentialsOverrider.getSessionCredentials();
+    }
     if (signingCredentials == null) {
       AwsCredentials resolved = defaultCredentialsProvider().resolveCredentials();
       signingCredentials =

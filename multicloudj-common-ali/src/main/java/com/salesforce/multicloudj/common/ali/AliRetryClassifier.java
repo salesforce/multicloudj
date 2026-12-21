@@ -15,6 +15,14 @@ package com.salesforce.multicloudj.common.ali;
  */
 public final class AliRetryClassifier {
 
+  public static final int HTTP_REQUEST_TIMEOUT = 408;
+  public static final int HTTP_TOO_MANY_REQUESTS = 429;
+
+  private static final int HTTP_CLIENT_ERROR_MIN = 400;
+  private static final int HTTP_CLIENT_ERROR_MAX = 499;
+  private static final int HTTP_SERVER_ERROR_MIN = 500;
+  private static final int HTTP_SERVER_ERROR_MAX = 599;
+
   private AliRetryClassifier() {}
 
   /**
@@ -25,13 +33,13 @@ public final class AliRetryClassifier {
    *     Requests); {@code false} for other 4xx; {@code null} otherwise
    */
   public static Boolean classifyByStatusCode(int httpStatus) {
-    if (httpStatus >= 500 && httpStatus <= 599) {
+    if (httpStatus >= HTTP_SERVER_ERROR_MIN && httpStatus <= HTTP_SERVER_ERROR_MAX) {
       return true;
     }
-    if (httpStatus == 408 || httpStatus == 429) {
+    if (httpStatus == HTTP_REQUEST_TIMEOUT || httpStatus == HTTP_TOO_MANY_REQUESTS) {
       return true;
     }
-    if (httpStatus >= 400 && httpStatus <= 499) {
+    if (httpStatus >= HTTP_CLIENT_ERROR_MIN && httpStatus <= HTTP_CLIENT_ERROR_MAX) {
       return false;
     }
     return null;

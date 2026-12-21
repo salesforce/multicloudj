@@ -1,6 +1,8 @@
 package com.salesforce.multicloudj.dbcredentials.driver;
 
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 
@@ -10,7 +12,7 @@ public final class ConnectionContext {
     public Host {
       Objects.requireNonNull(hostname);
       if (hostname.isBlank() || port < 1 || port > 65535) {
-        throw new com.salesforce.multicloudj.common.exceptions.InvalidArgumentException(
+        throw new InvalidArgumentException(
             "Invalid authentication endpoint");
       }
     }
@@ -54,7 +56,7 @@ public final class ConnectionContext {
         || cacheTtlMillis > 300000
         || retryBackoffMillis < 0
         || retryBackoffMillis > 5000) {
-      throw new com.salesforce.multicloudj.common.exceptions.InvalidArgumentException(
+      throw new InvalidArgumentException(
           "Invalid credential cache or retry settings");
     }
     this.cacheTtlMillis = cacheTtlMillis;
@@ -64,7 +66,7 @@ public final class ConnectionContext {
 
   public static ConnectionContext forRequest(
       GetDbCredentialsRequest request,
-      java.util.Map<String, String> clientOptions,
+      Map<String, String> clientOptions,
       DbCredentials previous) {
     Properties options = new Properties();
     clientOptions.forEach((key, value) -> options.setProperty("multicloudj.jdbc." + key, value));
@@ -80,7 +82,7 @@ public final class ConnectionContext {
     List<Host> endpoints = request.getHosts();
     if (endpoints.isEmpty()) {
       if (request.getHost() == null || request.getHost().isBlank()) {
-        throw new com.salesforce.multicloudj.common.exceptions.InvalidArgumentException(
+        throw new InvalidArgumentException(
             "A database host is required");
       }
       endpoints = List.of(new Host(request.getHost(), request.getPort()));
@@ -165,7 +167,6 @@ public final class ConnectionContext {
   private static Properties copy(Properties input) {
     Properties result = new Properties();
     if (input != null) {
-      result.putAll(input);
       for (String key : input.stringPropertyNames()) {
         result.setProperty(key, input.getProperty(key));
       }

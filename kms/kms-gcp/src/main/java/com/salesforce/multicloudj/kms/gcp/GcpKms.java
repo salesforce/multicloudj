@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.gax.core.FixedCredentialsProvider;
-import com.google.api.gax.retrying.RetrySettings;
 import com.google.api.gax.rpc.AlreadyExistsException;
 import com.google.api.gax.rpc.ApiException;
 import com.google.auth.Credentials;
@@ -42,6 +41,7 @@ import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.common.gcp.GcpConstants;
 import com.salesforce.multicloudj.common.gcp.GcpCredentialsProvider;
 import com.salesforce.multicloudj.common.gcp.GcpRetryClassifier;
+import com.salesforce.multicloudj.common.gcp.GcpRetrySettings;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.kms.driver.AbstractKms;
 import com.salesforce.multicloudj.kms.model.CreateKeyRequest;
@@ -66,7 +66,6 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URI;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
@@ -632,33 +631,13 @@ public class GcpKms extends AbstractKms {
         .build();
   }
 
-  static RetrySettings toRetrySettings(RetrySettings base, RetryConfig retryConfig) {
-    RetrySettings.Builder settings = base.toBuilder();
-    if (retryConfig.getMaxAttempts() != null) {
-      settings.setMaxAttempts(retryConfig.getMaxAttempts());
-    }
-    if (retryConfig.getMode() == RetryConfig.Mode.EXPONENTIAL) {
-      settings
-          .setInitialRetryDelayDuration(Duration.ofMillis(retryConfig.getInitialDelayMillis()))
-          .setRetryDelayMultiplier(retryConfig.getMultiplier())
-          .setMaxRetryDelayDuration(Duration.ofMillis(retryConfig.getMaxDelayMillis()));
-    } else if (retryConfig.getMode() == RetryConfig.Mode.FIXED) {
-      settings
-          .setInitialRetryDelayDuration(Duration.ofMillis(retryConfig.getFixedDelayMillis()))
-          .setRetryDelayMultiplier(1.0)
-          .setMaxRetryDelayDuration(Duration.ofMillis(retryConfig.getFixedDelayMillis()));
-    }
-    if (retryConfig.getTotalTimeout() != null) {
-      settings.setTotalTimeoutDuration(Duration.ofMillis(retryConfig.getTotalTimeout()));
-    }
-    if (retryConfig.getAttemptTimeout() != null) {
-      Duration attemptTimeout = Duration.ofMillis(retryConfig.getAttemptTimeout());
-      settings
-          .setInitialRpcTimeoutDuration(attemptTimeout)
-          .setRpcTimeoutMultiplier(1.0)
-          .setMaxRpcTimeoutDuration(attemptTimeout);
-    }
-    return settings.build();
+  static void applyRetryConfig(
+      KeyManagementServiceSettings.Builder settings, RetryConfig retryConfig) {
+    settings.applyToAllUnaryMethods(
+        call -> {
+          call.setRetrySettings(GcpRetrySettings.apply(call.getRetrySettings(), retryConfig));
+          return null;
+        });
   }
 
   public static class Builder extends AbstractKms.Builder<GcpKms, Builder> {
@@ -721,11 +700,7 @@ public class GcpKms extends AbstractKms {
         }
         RetryConfig retryConfig = getRetryConfig();
         if (retryConfig != null) {
-          settings.applyToAllUnaryMethods(
-              call -> {
-                call.setRetrySettings(toRetrySettings(call.getRetrySettings(), retryConfig));
-                return null;
-              });
+          applyRetryConfig(settings, retryConfig);
         }
         return KeyManagementServiceClient.create(settings.build());
       } catch (IOException e) {
