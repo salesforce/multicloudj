@@ -49,6 +49,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 
@@ -280,6 +281,23 @@ class InlinePolicyServiceTest {
     order.verify(gateway).createPolicyVersion(nativeName, translated());
     order.verify(gateway).attachPolicyToRole(ROLE, nativeName);
     verify(gateway, never()).createPolicy(any(), any(), any(), any());
+    verify(gateway, never()).deletePolicy(any());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"{not json", "not json at all"})
+  void aStoredDocumentThatCannotBeComparedIsTreatedAsDifferentAndGetsANewVersion(String stored) {
+    when(ownership.resolve(ROLE, POLICY)).thenReturn(OwnershipReader.Resolved.owned(stored));
+    when(gateway.listEntitiesForPolicy(any())).thenReturn(entities(ROLE, 0, 0));
+
+    service.attach(request());
+
+    InOrder order = inOrder(gateway, ownership);
+    order.verify(gateway).listEntitiesForPolicy(nativeName);
+    order.verify(ownership).isOwned(any(), eq(ROLE), eq(POLICY));
+    order.verify(gateway).createPolicyVersion(nativeName, translated());
+    order.verify(gateway).attachPolicyToRole(ROLE, nativeName);
     verify(gateway, never()).deletePolicy(any());
   }
 
