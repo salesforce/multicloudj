@@ -328,9 +328,6 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <!-- Netty 4.2 moved the core codec classes out of netty-codec into netty-codec-base, which
-             netty-nio-client needs at runtime; the wildcard exclusions keep it from arriving
-             transitively. -->
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-codec-base</artifactId>

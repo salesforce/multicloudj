@@ -834,7 +834,6 @@ public class AwsAsyncBlobStore extends AbstractAsyncBlobStore implements AwsSdkS
 
       ClientMetrics metrics = config.getOrCreateClientMetrics();
       if (config.getRetryConfig() != null || metrics.isEnabled()) {
-        // A single override: each overrideConfiguration call replaces the previous configuration.
         builder.overrideConfiguration(
             overrideConfig -> {
               if (config.getRetryConfig() != null) {
