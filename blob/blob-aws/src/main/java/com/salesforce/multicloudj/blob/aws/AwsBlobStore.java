@@ -30,6 +30,7 @@ import com.salesforce.multicloudj.blob.driver.UploadPartResponse;
 import com.salesforce.multicloudj.blob.driver.UploadRequest;
 import com.salesforce.multicloudj.blob.driver.UploadResponse;
 import com.salesforce.multicloudj.common.aws.AwsConstants;
+import com.salesforce.multicloudj.common.aws.AwsRequestMetricsPublisher;
 import com.salesforce.multicloudj.common.aws.AwsRetryStrategies;
 import com.salesforce.multicloudj.common.aws.CredentialsProvider;
 import com.salesforce.multicloudj.common.exceptions.ArchiveInfo;
@@ -39,6 +40,7 @@ import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ItemFailure;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -778,9 +780,17 @@ public class AwsBlobStore extends AbstractBlobStore implements AwsSdkService {
       if (shouldConfigureHttpClient(builder)) {
         b.httpClientBuilder(generateHttpClientBuilder(builder));
       }
-      if (builder.getRetryConfig() != null) {
+      ClientMetrics metrics = builder.getOrCreateClientMetrics();
+      if (builder.getRetryConfig() != null || metrics.isEnabled()) {
         b.overrideConfiguration(
-            config -> AwsRetryStrategies.applyRetryConfig(config, builder.getRetryConfig()));
+            config -> {
+              if (builder.getRetryConfig() != null) {
+                AwsRetryStrategies.applyRetryConfig(config, builder.getRetryConfig());
+              }
+              if (metrics.isEnabled()) {
+                config.addMetricPublisher(new AwsRequestMetricsPublisher(metrics));
+              }
+            });
       }
 
       return b.build();
