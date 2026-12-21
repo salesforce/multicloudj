@@ -33,6 +33,7 @@ import com.salesforce.multicloudj.blob.driver.UploadPartResponse;
 import com.salesforce.multicloudj.blob.driver.UploadRequest;
 import com.salesforce.multicloudj.blob.driver.UploadResponse;
 import com.salesforce.multicloudj.common.aws.AwsConstants;
+import com.salesforce.multicloudj.common.aws.AwsRequestMetricsPublisher;
 import com.salesforce.multicloudj.common.aws.AwsRetryStrategies;
 import com.salesforce.multicloudj.common.aws.CredentialsProvider;
 import com.salesforce.multicloudj.common.exceptions.ArchiveInfo;
@@ -41,6 +42,7 @@ import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.exceptions.ItemFailure;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.observability.ClientMetrics;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import java.io.File;
 import java.io.IOException;
@@ -830,11 +832,17 @@ public class AwsAsyncBlobStore extends AbstractAsyncBlobStore implements AwsSdkS
       }
       builder.multipartConfiguration(configBuilder.build());
 
-      // Configure retry strategy if specified
-      if (config.getRetryConfig() != null) {
+      ClientMetrics metrics = config.getOrCreateClientMetrics();
+      if (config.getRetryConfig() != null || metrics.isEnabled()) {
         builder.overrideConfiguration(
-            overrideConfig ->
-                AwsRetryStrategies.applyRetryConfig(overrideConfig, config.getRetryConfig()));
+            overrideConfig -> {
+              if (config.getRetryConfig() != null) {
+                AwsRetryStrategies.applyRetryConfig(overrideConfig, config.getRetryConfig());
+              }
+              if (metrics.isEnabled()) {
+                overrideConfig.addMetricPublisher(new AwsRequestMetricsPublisher(metrics));
+              }
+            });
       }
 
       // Configure async configuration if executor service is specified
