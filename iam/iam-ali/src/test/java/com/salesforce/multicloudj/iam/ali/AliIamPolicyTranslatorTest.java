@@ -250,32 +250,18 @@ class AliIamPolicyTranslatorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "  ", "1"})
-  void acceptsBlankAndRamVersion(String version) throws Exception {
+  @ValueSource(strings = {"", "  ", "1", "2012-10-17", "2", "1.0", "2\nX"})
+  void emitsRamVersionWhateverTheDocumentVersion(String version) throws Exception {
     PolicyDocument document =
         PolicyDocument.builder()
             .version(version)
             .statement(allow("storage:*", "*").build())
             .build();
-    assertEquals(
-        "1", MAPPER.readTree(AliIamPolicyTranslator.translate(document)).get("Version").asText());
-  }
-
-  @Test
-  void acceptsNullVersion() throws Exception {
-    assertEquals("1", translate(allow("storage:*", "*").build()).get("Version").asText());
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"2012-10-17", "2", "1.0"})
-  void rejectsOtherVersions(String version) {
-    PolicyDocument document =
-        PolicyDocument.builder()
-            .version(version)
-            .statement(allow("storage:*", "*").build())
-            .build();
-    assertThrows(
-        InvalidArgumentException.class, () -> AliIamPolicyTranslator.translate(document));
+    String unversioned = AliIamPolicyTranslator.translate(
+        PolicyDocument.builder().statement(allow("storage:*", "*").build()).build());
+    String translated = AliIamPolicyTranslator.translate(document);
+    assertEquals(unversioned, translated);
+    assertEquals("1", MAPPER.readTree(translated).get("Version").asText());
   }
 
   @Test
@@ -870,16 +856,6 @@ class AliIamPolicyTranslatorTest {
             withCondition(
                 Effect.DENY, ConditionOperator.STRING_EQUALS, "oss:Pre\u001bfix", "v"));
     assertSanitized(key, "\u001b");
-    PolicyDocument version =
-        PolicyDocument.builder()
-            .version("2\nX")
-            .statement(allow("storage:*", "*").build())
-            .build();
-    String versionMessage =
-        assertThrows(
-                InvalidArgumentException.class, () -> AliIamPolicyTranslator.translate(version))
-            .getMessage();
-    assertSanitized(versionMessage, "\n");
     String resource = messageOf(allow("storage:GetObject", "storage://b/k\u202e").build());
     assertSanitized(resource, "\u202e");
   }

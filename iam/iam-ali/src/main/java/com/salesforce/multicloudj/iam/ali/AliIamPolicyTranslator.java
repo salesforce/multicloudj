@@ -157,17 +157,14 @@ final class AliIamPolicyTranslator {
 
   /**
    * Returns the compact RAM policy JSON for the document. Identical input always yields
-   * byte-identical output.
+   * byte-identical output. The portable document's version is not used; RAM policies always carry
+   * version "1".
    *
    * @throws InvalidArgumentException when any part of the document cannot be represented exactly
    */
   static String translate(PolicyDocument document) {
     if (document == null) {
       throw new InvalidArgumentException("policy document cannot be null");
-    }
-    String version = document.getVersion();
-    if (version != null && !version.isBlank() && !RAM_POLICY_VERSION.equals(version)) {
-      throw new InvalidArgumentException("unsupported policy version: " + safe(version));
     }
     List<Statement> statements = document.getStatements();
     if (statements == null || statements.isEmpty()) {
