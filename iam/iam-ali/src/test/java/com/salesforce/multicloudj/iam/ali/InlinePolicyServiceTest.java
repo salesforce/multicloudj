@@ -139,6 +139,17 @@ class InlinePolicyServiceTest {
     return body;
   }
 
+  private static ListEntitiesForPolicyResponseBody ramEntities(String... roles) {
+    List<ListEntitiesForPolicyResponseBodyRolesRole> rows = new ArrayList<>();
+    for (String role : roles) {
+      rows.add(new ListEntitiesForPolicyResponseBodyRolesRole().setRoleName(role));
+    }
+    return new ListEntitiesForPolicyResponseBody()
+        .setRoles(new ListEntitiesForPolicyResponseBodyRoles().setRole(rows))
+        .setUsers(new ListEntitiesForPolicyResponseBodyUsers().setUser(new ArrayList<>()))
+        .setGroups(new ListEntitiesForPolicyResponseBodyGroups().setGroup(new ArrayList<>()));
+  }
+
   @Test
   void aNewPolicyIsCreatedWithTheCanonicalRoleTagsAndDescriptionThenAttached() {
     service.attach(request());
@@ -270,6 +281,32 @@ class InlinePolicyServiceTest {
     order.verify(gateway).attachPolicyToRole(ROLE, nativeName);
     verify(gateway, never()).createPolicy(any(), any(), any(), any());
     verify(gateway, never()).deletePolicy(any());
+  }
+
+  @Test
+  void aDetachedOwnedPolicyWithAChangedDocumentIsGivenAVersionWhenRamListsNoEntities() {
+    when(ownership.resolve(ROLE, POLICY))
+        .thenReturn(OwnershipReader.Resolved.owned("{\"Version\":\"1\",\"Statement\":[]}"));
+    when(gateway.listEntitiesForPolicy(any())).thenReturn(ramEntities());
+
+    service.attach(request());
+
+    InOrder order = inOrder(gateway);
+    order.verify(gateway).createPolicyVersion(nativeName, translated());
+    order.verify(gateway).attachPolicyToRole(ROLE, nativeName);
+    verify(gateway, never()).deletePolicy(any());
+  }
+
+  @Test
+  void theRoleItselfListedBesideEmptyUsersAndGroupsIsNotAConflict() {
+    when(ownership.resolve(ROLE, POLICY))
+        .thenReturn(OwnershipReader.Resolved.owned("{\"Version\":\"1\",\"Statement\":[]}"));
+    when(gateway.listEntitiesForPolicy(any())).thenReturn(ramEntities(ROLE));
+
+    service.attach(request());
+
+    verify(gateway).createPolicyVersion(nativeName, translated());
+    verify(gateway).attachPolicyToRole(ROLE, nativeName);
   }
 
   @Test

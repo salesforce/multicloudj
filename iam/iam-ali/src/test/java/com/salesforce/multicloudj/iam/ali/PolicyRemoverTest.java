@@ -452,6 +452,23 @@ class PolicyRemoverTest {
     order.verify(gateway).deletePolicy(name);
   }
 
+  @ParameterizedTest
+  @EnumSource(Mode.class)
+  void aListingWithEmptyRolesUsersAndGroupsDoesNotStopTheRemoval(Mode mode) {
+    givenOwnedPolicyWithVersions(version("v1", true));
+    when(gateway.listEntitiesForPolicy(any()))
+        .thenReturn(
+            new ListEntitiesForPolicyResponseBody()
+                .setRoles(new ListEntitiesForPolicyResponseBodyRoles().setRole(new ArrayList<>()))
+                .setUsers(new ListEntitiesForPolicyResponseBodyUsers().setUser(new ArrayList<>()))
+                .setGroups(
+                    new ListEntitiesForPolicyResponseBodyGroups().setGroup(new ArrayList<>())));
+
+    remover.remove(ROLE, name, mode);
+
+    verify(gateway).deletePolicy(name);
+  }
+
   @Test
   void theRoleItselfPlusAnotherEntityStillStopsTheRemoval() {
     List<ListEntitiesForPolicyResponseBody> shared =
