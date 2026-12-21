@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.5.0](https://github.com/salesforce/multicloudj/compare/multicloudj-v0.4.17...multicloudj-v0.5.0) (2026-12-21)
+
+
+### Features
+
+* **dbcredentials:** add AWS IAM database credentials client ([#783](https://github.com/salesforce/multicloudj/issues/783)) ([99a2963](https://github.com/salesforce/multicloudj/commit/99a2963f2060a1919ac1fcef9b6bc8592ed90bea))
+* **dbcredentials:** add GCP and Ali credential providers ([#804](https://github.com/salesforce/multicloudj/issues/804)) ([5f7abd9](https://github.com/salesforce/multicloudj/commit/5f7abd9c8f3297adcfe653898922a86aada94fc1))
+
+
+### Blob Store
+
+* add deleteTags to blobstore interface ([#779](https://github.com/salesforce/multicloudj/issues/779)) ([3f89d32](https://github.com/salesforce/multicloudj/commit/3f89d326c5ee5d5eef002d8eb86674540d108521))
+* add opt-in single-request upload for small GCP blobs ([#790](https://github.com/salesforce/multicloudj/issues/790)) ([738c971](https://github.com/salesforce/multicloudj/commit/738c9714c064f4a3d33ee8922b7a58a856b27c04))
+* fix GCP multipart and async error classification ([#777](https://github.com/salesforce/multicloudj/issues/777)) ([505b78d](https://github.com/salesforce/multicloudj/commit/505b78d33e00d9ba2ce8bced17d09e6bc8bbfde7))
+* probe GCP bucket only when delete reports a missing object ([#785](https://github.com/salesforce/multicloudj/issues/785)) ([b5bd951](https://github.com/salesforce/multicloudj/commit/b5bd9510e1ef12c70eaf7016a8af828fc5c6496c))
+
+
+### STS
+
+* accept a credentials supplier on SESSION credentials ([#780](https://github.com/salesforce/multicloudj/issues/780)) ([0b6b70f](https://github.com/salesforce/multicloudj/commit/0b6b70ff5d0383832e7daf8d5f9716b7b15534f4))
+* support a session credentials supplier in the Alibaba modules ([#813](https://github.com/salesforce/multicloudj/issues/813)) ([53f8faa](https://github.com/salesforce/multicloudj/commit/53f8faad5dab81b8da5991c0cf61d7d67244c24f))
+
+
+### PubSub
+
+* add gRPC transport opt-in for GCP pubsub ([#781](https://github.com/salesforce/multicloudj/issues/781)) ([787ead6](https://github.com/salesforce/multicloudj/commit/787ead645775ba910a434747a81303117dc24dc1))
+* remove unused blob-gcp dependency from pubsub-gcp ([#784](https://github.com/salesforce/multicloudj/issues/784)) ([f532a49](https://github.com/salesforce/multicloudj/commit/f532a49772b2d4f95176359201912667a7250400))
+
+
+### IAM
+
+* add Alibaba Cloud IAM provider with identity operations ([#814](https://github.com/salesforce/multicloudj/issues/814)) ([d53481a](https://github.com/salesforce/multicloudj/commit/d53481a70b85c846e8c953be871ac3757ffb33b1))
+* implement the Alibaba Cloud inline policy operations ([#819](https://github.com/salesforce/multicloudj/issues/819)) ([ba912a4](https://github.com/salesforce/multicloudj/commit/ba912a434a2a73d55b84d33a02e6ed87f2c27c25))
+
+
+### Registry
+
+* add retry configuration support for AWS ([#778](https://github.com/salesforce/multicloudj/issues/778)) ([440b06f](https://github.com/salesforce/multicloudj/commit/440b06ff831be749dff99ed28df7184ca59da611))
+* add retry configuration support for GCP ([#782](https://github.com/salesforce/multicloudj/issues/782)) ([77c87b3](https://github.com/salesforce/multicloudj/commit/77c87b3d49ec3e3c7c97252bbbb90e6bb99da448))
+
+
+### KMS
+
+* support RetryConfig retries for Alibaba KMS ([#806](https://github.com/salesforce/multicloudj/issues/806)) ([f4f192f](https://github.com/salesforce/multicloudj/commit/f4f192fadbc8e23ece188c8705bdee93c56b351c))
+* use shared GcpRetrySettings for GCP KMS retry config ([#805](https://github.com/salesforce/multicloudj/issues/805)) ([e1dc07b](https://github.com/salesforce/multicloudj/commit/e1dc07bf1023fd34e9e490858bb96540db24c1c2))
+
 ## [0.4.17](https://github.com/salesforce/multicloudj/compare/multicloudj-v0.4.16...multicloudj-v0.4.17) (2026-11-20)
 
 
