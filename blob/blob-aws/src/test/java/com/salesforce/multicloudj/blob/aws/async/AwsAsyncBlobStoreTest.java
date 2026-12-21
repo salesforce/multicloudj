@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Answers.RETURNS_SELF;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -48,6 +49,7 @@ import com.salesforce.multicloudj.blob.driver.RetentionMode;
 import com.salesforce.multicloudj.blob.driver.UploadRequest;
 import com.salesforce.multicloudj.blob.driver.UploadResponse;
 import com.salesforce.multicloudj.common.aws.AwsConstants;
+import com.salesforce.multicloudj.common.aws.AwsRequestMetricsPublisher;
 import com.salesforce.multicloudj.common.exceptions.ArchiveInfo;
 import com.salesforce.multicloudj.common.exceptions.BatchOperationException;
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
@@ -59,6 +61,7 @@ import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
+import io.opentelemetry.api.OpenTelemetry;
 import java.io.BufferedWriter;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -2696,5 +2699,70 @@ public class AwsAsyncBlobStoreTest {
     when(s3Exception.statusCode()).thenReturn(404);
     when(s3Exception.awsErrorDetails()).thenReturn(errorDetails);
     return s3Exception;
+  }
+
+  @Test
+  void testBuildS3AsyncClientWithMetricsEnabledAddsRequestMetricsPublisher() {
+    AwsAsyncBlobStore.Builder builder = metricsStoreBuilder();
+    builder.withMetricsEnabled(true);
+
+    ClientOverrideConfiguration config = buildAndApplyOverrideConfiguration(builder);
+
+    assertEquals(1, config.metricPublishers().size());
+    assertInstanceOf(AwsRequestMetricsPublisher.class, config.metricPublishers().get(0));
+    assertFalse(config.retryStrategy().isPresent());
+  }
+
+  @Test
+  void testBuildS3AsyncClientWithMetricsAndRetryConfigAppliesBoth() {
+    AwsAsyncBlobStore.Builder builder = metricsStoreBuilder();
+    builder.withMetricsEnabled(true);
+    builder.withRetryConfig(
+        RetryConfig.builder()
+            .mode(RetryConfig.Mode.FIXED)
+            .maxAttempts(2)
+            .fixedDelayMillis(1L)
+            .build());
+
+    ClientOverrideConfiguration config = buildAndApplyOverrideConfiguration(builder);
+
+    assertInstanceOf(AwsRequestMetricsPublisher.class, config.metricPublishers().get(0));
+    assertTrue(config.retryStrategy().isPresent());
+  }
+
+  @Test
+  void testBuildS3AsyncClientWithMetricsDisabledSkipsOverrideConfiguration() {
+    S3AsyncClientBuilder mockBuilder = S3AsyncClient.builder();
+    clearInvocations(mockBuilder);
+    AwsAsyncBlobStore.Builder builder = metricsStoreBuilder();
+    builder.withMetricsEnabled(false);
+
+    builder.build();
+
+    verify(mockBuilder, never()).overrideConfiguration(any(Consumer.class));
+  }
+
+  private AwsAsyncBlobStore.Builder metricsStoreBuilder() {
+    AwsAsyncBlobStore.Builder builder = new AwsAsyncBlobStore.Builder();
+    builder.withBucket(BUCKET);
+    builder.withRegion(REGION);
+    builder.withOpenTelemetry(OpenTelemetry.noop());
+    return builder;
+  }
+
+  @SuppressWarnings("unchecked")
+  private ClientOverrideConfiguration buildAndApplyOverrideConfiguration(
+      AwsAsyncBlobStore.Builder builder) {
+    S3AsyncClientBuilder mockBuilder = S3AsyncClient.builder();
+    clearInvocations(mockBuilder);
+
+    builder.build();
+
+    ArgumentCaptor<Consumer<ClientOverrideConfiguration.Builder>> captor =
+        ArgumentCaptor.forClass(Consumer.class);
+    verify(mockBuilder).overrideConfiguration(captor.capture());
+    ClientOverrideConfiguration.Builder config = ClientOverrideConfiguration.builder();
+    captor.getValue().accept(config);
+    return config.build();
   }
 }
