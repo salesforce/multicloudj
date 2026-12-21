@@ -8,7 +8,6 @@ import com.salesforce.multicloudj.common.ali.AliConstants;
 import com.salesforce.multicloudj.common.ali.AliRetryClassifier;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
-import com.salesforce.multicloudj.common.exceptions.UnSupportedOperationException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
 import com.salesforce.multicloudj.iam.driver.AbstractIam;
 import com.salesforce.multicloudj.iam.model.AttachInlinePolicyRequest;
@@ -35,12 +34,14 @@ public class AliIam extends AbstractIam {
 
   private final Client ramClient;
   private final RamGateway gateway;
+  private final InlinePolicyService policies;
 
   /** Constructor used by ServiceLoader; the instance is only good for {@link #builder()}. */
   public AliIam() {
     super(new Builder());
     this.ramClient = null;
     this.gateway = null;
+    this.policies = null;
   }
 
   public AliIam(Builder builder) {
@@ -48,6 +49,7 @@ public class AliIam extends AbstractIam {
     this.ramClient =
         builder.ramClient != null ? builder.ramClient : RamClientFactory.create(builder);
     this.gateway = new RamGateway(ramClient);
+    this.policies = new InlinePolicyService(gateway, new OwnershipReader(gateway));
   }
 
   Client getRamClient() {
@@ -114,7 +116,7 @@ public class AliIam extends AbstractIam {
    */
   @Override
   protected String doCreateIdentity(CreateIdentityRequest request) {
-    String roleName = InputValidator.validateRoleName(request.getIdentityName());
+    String roleName = request.getIdentityName();
     String trustDocument =
         TrustPolicyBuilder.build(request.getTrustConfig(), request.getTenantId());
     String description =
@@ -165,37 +167,41 @@ public class AliIam extends AbstractIam {
 
   @Override
   protected void doAttachInlinePolicy(AttachInlinePolicyRequest request) {
-    throw notYetImplemented("attachInlinePolicy");
+    policies.attach(request);
   }
 
   @Override
   protected String doGetInlinePolicyDetails(GetInlinePolicyDetailsRequest request) {
-    throw notYetImplemented("getInlinePolicyDetails");
+    return policies.getDetails(request);
   }
 
   @Override
   protected List<String> doGetAttachedPolicies(GetAttachedPoliciesRequest request) {
-    throw notYetImplemented("getAttachedPolicies");
+    return policies.listAttached(request);
   }
 
   @Override
   protected void doRemovePolicy(RemovePolicyRequest request) {
-    throw notYetImplemented("removePolicy");
+    policies.remove(request);
   }
 
+  /**
+   * Removes the emulated inline policies of the role, then deletes the role. When any attached
+   * policy is not managed by this provider, the call fails with a conflict before anything is
+   * removed, so the role keeps its inline policies.
+   *
+   * <p>Policies are removed one at a time and the first failure stops the call; nothing is rolled
+   * back. A failure while removing policies leaves the role without those already removed, and a
+   * failure of the role deletion leaves it without any of them.
+   */
   @Override
   protected void doDeleteIdentity(DeleteIdentityRequest request) {
-    gateway.deleteRole(InputValidator.validateRoleName(request.getIdentityName()));
+    gateway.deleteRole(policies.deleteOwnedPolicies(request.getIdentityName()));
   }
 
   @Override
   protected String doGetIdentity(GetIdentityRequest request) {
-    String roleName = InputValidator.validateRoleName(request.getIdentityName());
-    return requireArn(gateway.getRole(roleName).getArn());
-  }
-
-  private static UnSupportedOperationException notYetImplemented(String operation) {
-    return new UnSupportedOperationException(operation + " is not yet implemented");
+    return requireArn(gateway.getRole(request.getIdentityName()).getArn());
   }
 
   /**
