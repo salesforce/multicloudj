@@ -186,9 +186,13 @@ public class AliIam extends AbstractIam {
   }
 
   /**
-   * Removes the emulated inline policies of the role, then deletes the role. When any other policy
-   * is attached, the call fails with a conflict before anything is removed, so the role keeps its
-   * inline policies.
+   * Removes the emulated inline policies of the role, then deletes the role. When any attached
+   * policy is not managed by this provider, the call fails with a conflict before anything is
+   * removed, so the role keeps its inline policies.
+   *
+   * <p>Policies are removed one at a time and the first failure stops the call; nothing is rolled
+   * back. A failure while removing policies leaves the role without those already removed, and a
+   * failure of the role deletion leaves it without any of them.
    */
   @Override
   protected void doDeleteIdentity(DeleteIdentityRequest request) {
