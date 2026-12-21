@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,6 +27,7 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.Test;
@@ -452,6 +454,120 @@ public class AbstractSubscriptionTest {
 
     // Subsequent calls should also throw due to permanent error state
     assertThrows(SubstrateSdkException.class, () -> sub.receive());
+
+    sub.close();
+  }
+
+  @Test
+  @Timeout(10)
+  void testRetryableReceiveErrorIsRetriedWithCappedExponentialBackoff() throws Exception {
+    RuntimeException transientError = new IllegalStateException("throttled");
+    int failures = 7;
+    AtomicInteger fetches = new AtomicInteger();
+    List<Duration> pauses = Collections.synchronizedList(new ArrayList<>());
+    TestSubscription sub =
+        new TestSubscription(new MockMessageSource()) {
+          @Override
+          protected List<Message> doReceiveBatch(int batchSize) {
+            if (fetches.incrementAndGet() <= failures) {
+              throw transientError;
+            }
+            return List.of(Message.builder().withBody("after-recovery".getBytes()).build());
+          }
+
+          @Override
+          public boolean isRetryable(Throwable error) {
+            return error == transientError;
+          }
+
+          @Override
+          boolean awaitRetryBackoff(Duration pause) {
+            pauses.add(pause);
+            return false;
+          }
+        };
+
+    Message message = sub.receive();
+
+    assertEquals("after-recovery", new String(message.getBody()));
+    assertEquals(failures + 1, fetches.get());
+    assertEquals(failures, pauses.size());
+    long[] maxSeconds = {1, 2, 4, 8, 16, 30, 30};
+    for (int i = 0; i < failures; i++) {
+      Duration pause = pauses.get(i);
+      assertTrue(pause.compareTo(Duration.ZERO) > 0, "pause " + i + " = " + pause);
+      assertTrue(
+          pause.compareTo(Duration.ofSeconds(maxSeconds[i])) <= 0, "pause " + i + " = " + pause);
+    }
+
+    sub.close();
+  }
+
+  @Test
+  @Timeout(10)
+  void testCloseStopsRetryingRetryableReceiveError() throws Exception {
+    RuntimeException transientError = new IllegalStateException("throttled");
+    AtomicInteger fetches = new AtomicInteger();
+    CountDownLatch firstFetch = new CountDownLatch(1);
+    TestSubscription sub =
+        new TestSubscription(new MockMessageSource()) {
+          @Override
+          protected List<Message> doReceiveBatch(int batchSize) {
+            fetches.incrementAndGet();
+            firstFetch.countDown();
+            throw transientError;
+          }
+
+          @Override
+          public boolean isRetryable(Throwable error) {
+            return error == transientError;
+          }
+
+          @Override
+          boolean awaitRetryBackoff(Duration pause) throws InterruptedException {
+            return super.awaitRetryBackoff(Duration.ofMinutes(1));
+          }
+        };
+
+    CompletableFuture<Throwable> receiveFailure =
+        CompletableFuture.supplyAsync(
+            () -> assertThrows(SubstrateSdkException.class, sub::receive));
+    assertTrue(firstFetch.await(5, TimeUnit.SECONDS));
+
+    long start = System.nanoTime();
+    sub.close();
+
+    assertTrue(
+        Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(5)) < 0,
+        "close() must interrupt the retry backoff");
+    assertEquals(1, fetches.get());
+    assertNotNull(receiveFailure.get(5, TimeUnit.SECONDS));
+    assertNull(sub.permanentError.get(), "a retryable error cut short by close() is not permanent");
+  }
+
+  @Test
+  @Timeout(10)
+  void testRetryablePrefetchErrorThatIsNotRuntimeExceptionBecomesPermanent() throws Exception {
+    Error fetchError = new AssertionError("retryable error");
+    AtomicInteger fetches = new AtomicInteger();
+    TestSubscription sub =
+        new TestSubscription(new MockMessageSource()) {
+          @Override
+          protected List<Message> doReceiveBatch(int batchSize) {
+            fetches.incrementAndGet();
+            throw fetchError;
+          }
+
+          @Override
+          public boolean isRetryable(Throwable error) {
+            return error == fetchError;
+          }
+        };
+
+    SubstrateSdkException thrown = assertThrows(SubstrateSdkException.class, sub::receive);
+    assertSame(fetchError, thrown.getCause());
+    assertThrows(SubstrateSdkException.class, sub::receive);
+    assertEquals(1, fetches.get(), "a permanent error must stop further fetches");
 
     sub.close();
   }
