@@ -1,8 +1,6 @@
 package com.salesforce.multicloudj.iam.ali;
 
 import com.aliyun.ram20150501.models.GetRoleResponseBody.GetRoleResponseBodyRole;
-import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody;
-import com.aliyun.ram20150501.models.ListEntitiesForPolicyResponseBody.ListEntitiesForPolicyResponseBodyRolesRole;
 import com.aliyun.ram20150501.models.ListPoliciesForRoleResponseBody.ListPoliciesForRoleResponseBodyPoliciesPolicy;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -281,7 +279,7 @@ class InlinePolicyService {
   private void overwrite(
       String role, String policyName, String nativeName, String document, String storedDocument) {
     if (!sameDocument(storedDocument, document)) {
-      if (isUsedByOthers(gateway.listEntitiesForPolicy(nativeName), role)) {
+      if (PolicyEntities.usedByOthers(gateway.listEntitiesForPolicy(nativeName), role)) {
         throw new ResourceConflictException(SHARED);
       }
       if (!ownership.isOwned(ownership.readTags(nativeName), role, policyName)) {
@@ -296,29 +294,6 @@ class InlinePolicyService {
         throw e;
       }
     }
-  }
-
-  private static boolean isUsedByOthers(ListEntitiesForPolicyResponseBody entities, String role) {
-    boolean otherUsers =
-        entities.getUsers() != null
-            && entities.getUsers().getUser() != null
-            && !entities.getUsers().getUser().isEmpty();
-    boolean otherGroups =
-        entities.getGroups() != null
-            && entities.getGroups().getGroup() != null
-            && !entities.getGroups().getGroup().isEmpty();
-    if (otherUsers || otherGroups) {
-      return true;
-    }
-    if (entities.getRoles() == null || entities.getRoles().getRole() == null) {
-      return false;
-    }
-    for (ListEntitiesForPolicyResponseBodyRolesRole other : entities.getRoles().getRole()) {
-      if (other == null || !role.equals(other.getRoleName())) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** Structural JSON equality, so formatting and key order do not trigger a new version. */

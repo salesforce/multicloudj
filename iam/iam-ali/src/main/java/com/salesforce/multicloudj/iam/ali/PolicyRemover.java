@@ -116,30 +116,13 @@ class PolicyRemover {
       }
       throw e;
     }
-    if (!isUsedByOthers(entities, roleName)) {
+    if (!PolicyEntities.usedByOthers(entities, roleName)) {
       return false;
     }
     if (mode == Mode.STRICT) {
       throw new ResourceConflictException("policy is attached to another identity");
     }
     return true;
-  }
-
-  /** Any user or group, or any role other than the one being removed (a nameless one counts). */
-  private static boolean isUsedByOthers(
-      ListEntitiesForPolicyResponseBody entities, String roleName) {
-    boolean otherRole =
-        entities.getRoles() != null
-            && entities.getRoles().getRole() != null
-            && entities.getRoles().getRole().stream()
-                .anyMatch(role -> role == null || !roleName.equals(role.getRoleName()));
-    return otherRole
-        || hasAny(entities.getUsers() == null ? null : entities.getUsers().getUser())
-        || hasAny(entities.getGroups() == null ? null : entities.getGroups().getGroup());
-  }
-
-  private static boolean hasAny(List<?> entities) {
-    return entities != null && !entities.isEmpty();
   }
 
   /** Deletes only versions explicitly marked as non-default; a version of unknown kind is kept. */
