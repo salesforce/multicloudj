@@ -8,6 +8,7 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>dbcredentials-aws</artifactId>
+    <name>MultiCloudJ - DB Credentials AWS</name>
     <dependencies>
         <dependency>
             <groupId>com.salesforce.multicloudj</groupId>
