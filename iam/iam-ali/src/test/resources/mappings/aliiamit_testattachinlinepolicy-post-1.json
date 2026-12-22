@@ -1,0 +1,45 @@
+{
+  "id" : "c75c3327-a3d2-4e69-9cef-028ebdab15e2",
+  "name" : "AliIamIT_testAttachInlinePolicy-POST-1",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "ListTagResources"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "ResourceNames" : {
+        "hasExactly" : [ {
+          "equalTo" : "[\"mcj-67a102feec01-multicloudj-it-policy\"]"
+        } ]
+      },
+      "ResourceType" : {
+        "hasExactly" : [ {
+          "equalTo" : "policy"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"RequestId\":\"01A28BEE-432A-5EE8-8E2D-799B670A94AC\",\"TagResources\":[{\"TagKey\":\"multicloudj-managed\",\"ResourceType\":\"policy\",\"TagValue\":\"inline-policy\",\"ResourceName\":\"mcj-67a102feec01-multicloudj-it-policy\"},{\"TagKey\":\"multicloudj-role\",\"ResourceType\":\"policy\",\"TagValue\":\"multicloudj-it-role\",\"ResourceName\":\"mcj-67a102feec01-multicloudj-it-policy\"},{\"TagKey\":\"multicloudj-policy\",\"ResourceType\":\"policy\",\"TagValue\":\"multicloudj-it-policy\",\"ResourceName\":\"mcj-67a102feec01-multicloudj-it-policy\"}]}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "4IPCfr+ydaDEn1XdmTCo9sg9",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-432A-5EE8-8E2D-799B670A94AC",
+      "Date" : "Sat, 19 Dec 2026 01:32:57 GMT",
+      "x-acs-trace-id" : "6d9b25867cac1b6cbe9f8d39351ccbdf",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "c75c3327-a3d2-4e69-9cef-028ebdab15e2",
+  "persistent" : true,
+  "insertionIndex" : 71
+}

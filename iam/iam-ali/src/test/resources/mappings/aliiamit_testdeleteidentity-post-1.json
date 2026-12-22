@@ -1,0 +1,50 @@
+{
+  "id" : "33921cba-c5cd-4d0a-8593-818fa49ff0ab",
+  "name" : "AliIamIT_testDeleteIdentity-POST-1",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "ListPolicies"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "PolicyType" : {
+        "hasExactly" : [ {
+          "equalTo" : "Custom"
+        } ]
+      },
+      "MaxItems" : {
+        "hasExactly" : [ {
+          "equalTo" : "1000"
+        } ]
+      },
+      "Tag" : {
+        "hasExactly" : [ {
+          "equalTo" : "[{\"Value\":\"inline-policy\",\"Key\":\"multicloudj-managed\"},{\"Value\":\"multicloudj-it-identityDelete\",\"Key\":\"multicloudj-role\"}]"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Policies\":{\"Policy\":[]},\"RequestId\":\"01A28BEE-2B37-5617-9BF5-B226AB1294AB\",\"IsTruncated\":false}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "9Mk1eVuHdbJo6GZn+aoZV8A7",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-2B37-5617-9BF5-B226AB1294AB",
+      "Date" : "Sat, 19 Dec 2026 01:32:51 GMT",
+      "x-acs-trace-id" : "0fd2f4a94b2ff932c3b6b373f7050274",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "33921cba-c5cd-4d0a-8593-818fa49ff0ab",
+  "persistent" : true,
+  "insertionIndex" : 59
+}

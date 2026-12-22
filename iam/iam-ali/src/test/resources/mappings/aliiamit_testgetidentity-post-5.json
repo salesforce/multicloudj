@@ -1,0 +1,50 @@
+{
+  "id" : "4d8f3754-4bcb-4e98-aff9-6cac5a538ade",
+  "name" : "AliIamIT_testGetIdentity-POST-5",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "CreateRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-identityGet"
+        } ]
+      },
+      "Description" : {
+        "hasExactly" : [ {
+          "equalTo" : "Test identity for get operation"
+        } ]
+      },
+      "AssumeRolePolicyDocument" : {
+        "hasExactly" : [ {
+          "equalTo" : "{\"Version\":\"1\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRole\",\"Principal\":{\"RAM\":[\"acs:ram::1099202394511537:root\"]}}]}"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Role\":{\"MaxSessionDuration\":3600,\"RoleName\":\"multicloudj-it-identityGet\",\"Description\":\"Test identity for get operation\",\"AssumeRolePolicyDocument\":\"{\\n    \\\"Statement\\\": [{\\n            \\\"Action\\\": \\\"sts:AssumeRole\\\",\\n            \\\"Effect\\\": \\\"Allow\\\",\\n            \\\"Principal\\\": {\\\"RAM\\\": [\\\"acs:ram::1099202394511537:root\\\"]}}],\\n    \\\"Version\\\": \\\"1\\\"}\",\"AllowConsoleLogin\":true,\"Arn\":\"acs:ram::1099202394511537:role/multicloudj-it-identityget\",\"CreateDate\":\"2026-12-19T01:32:59Z\",\"RoleId\":\"300647889055992537\"},\"RequestId\":\"01A28BEE-49E0-52EB-9CB6-26BE715A1835\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "5BGMbaGWXXF8k+MgrSwAj9Q1",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-49E0-52EB-9CB6-26BE715A1835",
+      "Date" : "Sat, 19 Dec 2026 01:32:59 GMT",
+      "x-acs-trace-id" : "ad7e343fc9b57b809278f1d5498bf5e3",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "4d8f3754-4bcb-4e98-aff9-6cac5a538ade",
+  "persistent" : true,
+  "insertionIndex" : 80
+}

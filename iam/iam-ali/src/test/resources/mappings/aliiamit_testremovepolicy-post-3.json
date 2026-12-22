@@ -1,0 +1,45 @@
+{
+  "id" : "d99a154a-04e6-42ba-a9cf-9aeea13ff420",
+  "name" : "AliIamIT_testRemovePolicy-POST-3",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "ListEntitiesForPolicy"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "PolicyType" : {
+        "hasExactly" : [ {
+          "equalTo" : "Custom"
+        } ]
+      },
+      "PolicyName" : {
+        "hasExactly" : [ {
+          "equalTo" : "mcj-67a102feec01-multicloudj-it-policy"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"RequestId\":\"01A28BED-F4E9-52D7-9311-91B778B805AC\",\"Groups\":{\"Group\":[]},\"Roles\":{\"Role\":[]},\"Users\":{\"User\":[]}}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "1++U0e626ZJEfv4wxcdf4Rg4",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BED-F4E9-52D7-9311-91B778B805AC",
+      "Date" : "Sat, 19 Dec 2026 01:32:37 GMT",
+      "x-acs-trace-id" : "fc4a73318de96e4a5678bfafa1dc72db",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "d99a154a-04e6-42ba-a9cf-9aeea13ff420",
+  "persistent" : true,
+  "insertionIndex" : 34
+}

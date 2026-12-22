@@ -1,0 +1,49 @@
+{
+  "id" : "8c5cdc94-cc1f-482e-ad32-cfe9acf912ed",
+  "name" : "AliIamIT_testAttachInlinePolicy-POST-0",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "AttachPolicyToRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "PolicyType" : {
+        "hasExactly" : [ {
+          "equalTo" : "Custom"
+        } ]
+      },
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-role"
+        } ]
+      },
+      "PolicyName" : {
+        "hasExactly" : [ {
+          "equalTo" : "mcj-67a102feec01-multicloudj-it-policy"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 409,
+    "body" : "{\"RequestId\":\"01A28BEE-468C-53F0-8F0D-16202D446E97\",\"HostId\":\"ram.aliyuncs.com\",\"Code\":\"EntityAlreadyExists.Role.Policy\",\"Message\":\"The policy has already been attached to the role.\",\"Recommend\":\"https://api.aliyun.com/troubleshoot?q=EntityAlreadyExists.Role.Policy&product=Ram&requestId=01A28BEE-468C-53F0-8F0D-16202D446E97\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-468C-53F0-8F0D-16202D446E97",
+      "Date" : "Sat, 19 Dec 2026 01:32:58 GMT",
+      "x-acs-trace-id" : "6e68bbed6b0a41d5853a4b5427217403",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "8c5cdc94-cc1f-482e-ad32-cfe9acf912ed",
+  "persistent" : true,
+  "insertionIndex" : 70
+}
