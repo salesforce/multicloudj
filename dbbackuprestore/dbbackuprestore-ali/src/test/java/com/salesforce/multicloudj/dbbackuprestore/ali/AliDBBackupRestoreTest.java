@@ -2,11 +2,15 @@ package com.salesforce.multicloudj.dbbackuprestore.ali;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,17 +25,29 @@ import com.aliyun.hbr20170908.models.DescribeOtsTableSnapshotsResponseBody;
 import com.aliyun.hbr20170908.models.DescribeRestoreJobs2Request;
 import com.aliyun.hbr20170908.models.DescribeRestoreJobs2Response;
 import com.aliyun.hbr20170908.models.DescribeRestoreJobs2ResponseBody;
+import com.aliyun.tea.TeaException;
+import com.aliyun.tea.TeaRetryableException;
+import com.aliyun.tea.TeaUnretryableException;
+import com.aliyun.teaopenapi.models.Config;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
+import com.salesforce.multicloudj.dbbackuprestore.client.DBBackupRestoreClient;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Backup;
 import com.salesforce.multicloudj.dbbackuprestore.driver.BackupStatus;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Restore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreRequest;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreStatus;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +65,10 @@ public class AliDBBackupRestoreTest {
   private AliDBBackupRestore dbBackupRestore;
   private static final String REGION = "cn-shanghai";
   private static final String TABLE_NAME = "test-table";
+  private static final RetryConfig RETRY_CONFIG =
+      RetryConfig.builder().maxAttempts(3).mode(RetryConfig.Mode.FIXED).fixedDelayMillis(1).build();
+  private final AtomicInteger requests = new AtomicInteger();
+  private HttpServer server;
 
   @BeforeEach
   void setUp() {
@@ -58,6 +78,13 @@ public class AliDBBackupRestoreTest {
             .withRegion(REGION)
             .withResourceName(TABLE_NAME)
             .build();
+  }
+
+  @AfterEach
+  void stopServer() {
+    if (server != null) {
+      server.stop(0);
+    }
   }
 
   @Test
@@ -370,5 +397,158 @@ public class AliDBBackupRestoreTest {
 
     // Clean up
     instance.close();
+  }
+
+  // Exercise retries through the real HBR SDK because injected clients keep their own policy.
+  private AliDBBackupRestore.Builder localHbr(int status, int failures, String success)
+      throws IOException {
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            exchange.getRequestBody().readAllBytes();
+            boolean fail = requests.incrementAndGet() <= failures;
+            String body = fail ? "{\"Code\":\"TestError\",\"Message\":\"failed\"}" : success;
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(fail ? status : 200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+          }
+        });
+    server.start();
+    return new AliDBBackupRestore.Builder() {
+      @Override
+      Config clientConfig() {
+        return super.clientConfig()
+            .setCredential(null)
+            .setAccessKeyId("test-id")
+            .setAccessKeySecret("test-secret")
+            .setProtocol("http")
+            .setEndpoint("127.0.0.1:" + server.getAddress().getPort())
+            .setEnableUsageDataCollection(false);
+      }
+    }.withRegion(REGION).withResourceName(TABLE_NAME).withRetryConfig(RETRY_CONFIG);
+  }
+
+  @Test
+  void testSnapshotLookupRecoversAfterTransientFailures() throws Exception {
+    var driver =
+        localHbr(503, 2, "{\"Snapshots\":[{\"SnapshotId\":\"s-1\",\"Status\":\"COMPLETE\"}]}")
+            .build();
+    assertEquals("s-1", driver.getBackup("s-1").getBackupId());
+    assertEquals(3, requests.get());
+  }
+
+  @Test
+  void testGetBackupSharesTheListAttemptLimit() throws Exception {
+    try (var client = new DBBackupRestoreClient(localHbr(503, 10, "{}").build())) {
+      var failure = assertThrows(UnknownException.class, () -> client.getBackup("s-1"));
+      assertEquals(503, assertInstanceOf(TeaException.class, failure.getCause()).getStatusCode());
+      assertTrue(failure.isRetryable());
+    }
+    assertEquals(3, requests.get());
+  }
+
+  @Test
+  void testStatusLookupRetriesThrottling() throws Exception {
+    var driver =
+        localHbr(429, 1, "{\"RestoreJobs\":{\"RestoreJob\":[{\"Status\":\"RUNNING\"}]}}").build();
+    assertEquals(RestoreStatus.RESTORING, driver.getRestoreJob("r-1").getStatus());
+    assertEquals(2, requests.get());
+  }
+
+  @Test
+  void testStatusLookupMapsCheckedFailureWithOriginalCause() throws Exception {
+    var failure = new Exception("Failed to look up restore job");
+    when(mockHbrClient.describeRestoreJobs2(any())).thenThrow(failure);
+
+    var mapped = assertThrows(UnknownException.class, () -> dbBackupRestore.getRestoreJob("r-1"));
+    assertSame(failure, mapped.getCause());
+  }
+
+  @Test
+  void testRestoreSubmissionDoesNotRetryAfterServerError() throws Exception {
+    var driver = localHbr(503, 1, "{\"RestoreId\":\"r-2\"}").build();
+    var request = RestoreRequest.builder().backupId("s-1").vaultId("v-1").build();
+    var failure = assertThrows(UnknownException.class, () -> driver.restoreBackup(request));
+    assertEquals(503, assertInstanceOf(TeaException.class, failure.getCause()).getStatusCode());
+    assertEquals(1, requests.get());
+  }
+
+  @Test
+  void testForbiddenIsNotRetried() throws Exception {
+    var driver = localHbr(403, 1, "{}").build();
+    var failure = assertThrows(UnknownException.class, driver::listBackups);
+    assertEquals(403, assertInstanceOf(TeaException.class, failure.getCause()).getStatusCode());
+    assertFalse(failure.isRetryable());
+    assertEquals(1, requests.get());
+  }
+
+  @Test
+  void testPublicBuilderRetriesWrappedTransportFailures() throws Exception {
+    try (var clients = mockConstruction(Client.class);
+        var client =
+            DBBackupRestoreClient.builder("ali")
+                .withRegion(REGION)
+                .withResourceName(TABLE_NAME)
+                .withRetryConfig(RETRY_CONFIG)
+                .build()) {
+      Client hbr = clients.constructed().get(0);
+      when(hbr.describeOtsTableSnapshots(any()))
+          .thenThrow(new TeaUnretryableException(new TeaRetryableException()))
+          .thenReturn(new DescribeOtsTableSnapshotsResponse());
+      assertTrue(client.listBackups().isEmpty());
+      verify(hbr, times(2)).describeOtsTableSnapshots(any());
+    }
+  }
+
+  @Test
+  void testRebuildingWithNoRetryConfigLeavesTheFirstClientConfigured() throws Exception {
+    var builder = localHbr(503, 10, "{}");
+    var configured = builder.build();
+    var unconfigured = builder.withRetryConfig(null).build();
+    assertThrows(UnknownException.class, unconfigured::listBackups);
+    assertEquals(1, requests.get());
+    assertThrows(UnknownException.class, configured::listBackups);
+    assertEquals(4, requests.get());
+  }
+
+  @Test
+  void testInjectedClientKeepsItsOwnRetryPolicy() throws Exception {
+    var failure = new TeaUnretryableException(new TeaRetryableException());
+    when(mockHbrClient.describeOtsTableSnapshots(any())).thenThrow(failure);
+    var driver =
+        new AliDBBackupRestore.Builder()
+            .withRegion(REGION)
+            .withResourceName(TABLE_NAME)
+            .withRetryConfig(RETRY_CONFIG)
+            .withHbrClient(mockHbrClient)
+            .build();
+    var mapped = assertThrows(UnknownException.class, driver::listBackups);
+    assertSame(failure, mapped.getCause());
+    assertTrue(mapped.isRetryable());
+    verify(mockHbrClient).describeOtsTableSnapshots(any());
+  }
+
+  @Test
+  void testManagedClientUsesDefaultCredentialsAndCapsBothTimeouts() {
+    var builder = new AliDBBackupRestore.Builder().withRegion(REGION);
+    Config defaults = builder.clientConfig();
+    assertNotNull(defaults.getCredential());
+    assertNull(defaults.getConnectTimeout());
+    assertNull(defaults.getReadTimeout());
+
+    Config bounded =
+        builder
+            .withRetryConfig(RetryConfig.builder().attemptTimeout(500L).totalTimeout(300L).build())
+            .clientConfig();
+    assertEquals(300, bounded.getConnectTimeout());
+    assertEquals(300, bounded.getReadTimeout());
+    Config large =
+        builder
+            .withRetryConfig(RetryConfig.builder().attemptTimeout(Long.MAX_VALUE).build())
+            .clientConfig();
+    assertEquals(Integer.MAX_VALUE, large.getReadTimeout());
   }
 }
