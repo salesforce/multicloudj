@@ -71,7 +71,7 @@
         <eventstream.version>1.0.1</eventstream.version>
         <jmh.version>1.37</jmh.version>
         <netty.version>4.2.21.Final</netty.version>
-        <jackson.version>2.19.0</jackson.version>
+        <jackson.version>2.23</jackson.version>
         <aws-sdk.version>2.59.9</aws-sdk.version>
         <commons-codec.version>1.23.0</commons-codec.version>
         <wiremock-grpc.version>0.11.0</wiremock-grpc.version>
