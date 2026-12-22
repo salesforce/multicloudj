@@ -2,14 +2,16 @@ package com.salesforce.multicloudj.common.retries;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
 import java.util.function.LongUnaryOperator;
+import java.util.function.Predicate;
 
 /**
  * Runs an operation with the attempts, backoff and total timeout described by a {@link
- * RetryConfig}. It is independent of any HTTP library: the caller supplies a {@link RetryPolicy}
- * that decides which failures and results are retryable.
+ * RetryConfig}. Use {@link #execute} for I/O failures and retryable results, or
+ * {@link #executeCall} for calls that can throw checked or runtime exceptions.
  *
  * <p>Without a RetryConfig, each operation runs exactly once. A RetryConfig that leaves maxAttempts
  * unset allows {@value #DEFAULT_MAX_ATTEMPTS} attempts, and one that leaves the mode unset backs
@@ -21,10 +23,7 @@ import java.util.function.LongUnaryOperator;
  * delay reaches it, counting time spent discarding a result and pausing, but an attempt already in
  * flight is not interrupted. If the timeout is reached after a result was discarded, an {@link
  * InterruptedIOException} is thrown since that result can no longer be returned. Otherwise, when
- * retries run out, the last result is returned or the last {@link IOException} is thrown, so the
- * caller handles it the same way as an operation that was never retried. An interrupted thread
- * stops retrying with an {@link InterruptedIOException} whose cause is the last failure, if there
- * was one.
+ * retries run out, the last result is returned or the last exception is thrown.
  */
 public final class RetryExecutor {
 
@@ -150,8 +149,40 @@ public final class RetryExecutor {
    * @param policy decides which failures and results are retried
    * @return the first result that is not retried, or the last result once retries are exhausted
    * @throws IOException the last failure, if it is not retried or retries are exhausted
+   * @throws InterruptedIOException if the wait is interrupted, with the last failure as its cause
    */
   public <T> T execute(Attempt<T> attempt, RetryPolicy<T> policy) throws IOException {
+    return executeInternal(
+        attempt::run, error -> error instanceof IOException io && policy.isRetryable(io), policy);
+  }
+
+  /**
+   * Runs a call until it succeeds or the retry policy or budget stops further attempts.
+   * The predicate receives the original exception. Interrupting the wait preserves the interrupt
+   * flag and rethrows the last failure. An interrupted call is never retried.
+   *
+   * @param call the operation to run
+   * @param retryable decides which checked or runtime exceptions can be retried
+   * @return the first successful result
+   * @throws Exception the last failure, unchanged
+   */
+  public <T> T executeCall(Callable<T> call, Predicate<Throwable> retryable) throws Exception {
+    try {
+      return executeInternal(call::call, retryable, null);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw e;
+    }
+  }
+
+  @FunctionalInterface
+  private interface CheckedAttempt<T, E extends Exception> {
+    T run() throws E;
+  }
+
+  private <T, E extends Exception> T executeInternal(
+      CheckedAttempt<T, E> attempt, Predicate<Throwable> retryable, RetryPolicy<T> ioPolicy)
+      throws E, IOException {
     if (retryConfig == null) {
       return attempt.run();
     }
@@ -163,25 +194,32 @@ public final class RetryExecutor {
       T result;
       try {
         result = attempt.run();
-      } catch (IOException e) {
-        if (!policy.isRetryable(e)) {
+      } catch (Exception e) {
+        if (e instanceof InterruptedException || !retryable.test(e)) {
           throw e;
         }
         long delay = backoffDelay(attemptNumber);
         if (!canRetry(attemptNumber, maxAttempts, delay, startMillis)) {
           throw e;
         }
-        pause(delay, e);
+        try {
+          pause(delay, e);
+        } catch (InterruptedIOException interrupted) {
+          if (ioPolicy != null) {
+            throw interrupted;
+          }
+          throw e;
+        }
         if (totalTimeoutReached(startMillis)) {
           throw e;
         }
         continue;
       }
 
-      if (!policy.isRetryable(result)) {
+      if (ioPolicy == null || !ioPolicy.isRetryable(result)) {
         return result;
       }
-      long minDelay = policy.minDelayMillis(result);
+      long minDelay = ioPolicy.minDelayMillis(result);
       if (minDelay > minDelayLimitMillis()) {
         return result;
       }
@@ -189,7 +227,7 @@ public final class RetryExecutor {
       if (!canRetry(attemptNumber, maxAttempts, delay, startMillis)) {
         return result;
       }
-      policy.discard(result);
+      ioPolicy.discard(result);
       // The result is already released, so a budget used up by discarding it or by the pause can
       // only be reported as a timeout.
       if (!canRetry(attemptNumber, maxAttempts, delay, startMillis)) {
@@ -271,7 +309,7 @@ public final class RetryExecutor {
         "Total timeout of " + retryConfig.getTotalTimeout() + " ms reached before retrying");
   }
 
-  private void pause(long millis, IOException lastError) throws InterruptedIOException {
+  private void pause(long millis, Exception lastError) throws InterruptedIOException {
     if (Thread.currentThread().isInterrupted()) {
       throw interrupted("Interrupted before retrying", lastError);
     }
@@ -286,7 +324,7 @@ public final class RetryExecutor {
     }
   }
 
-  private static InterruptedIOException interrupted(String message, IOException lastError) {
+  private static InterruptedIOException interrupted(String message, Exception lastError) {
     InterruptedIOException interrupted = new InterruptedIOException(message);
     interrupted.initCause(lastError);
     return interrupted;

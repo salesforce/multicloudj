@@ -11,6 +11,7 @@ import com.aliyun.hbr20170908.models.DescribeRestoreJobs2Response;
 import com.aliyun.hbr20170908.models.DescribeRestoreJobs2ResponseBody;
 import com.aliyun.hbr20170908.models.OtsTableRestoreDetail;
 import com.aliyun.tea.TeaException;
+import com.aliyun.tea.TeaRetryableException;
 import com.aliyun.teaopenapi.models.Config;
 import com.google.auto.service.AutoService;
 import com.salesforce.multicloudj.common.ali.AliRetryClassifier;
@@ -18,6 +19,8 @@ import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
+import com.salesforce.multicloudj.common.retries.RetryExecutor;
 import com.salesforce.multicloudj.dbbackuprestore.driver.AbstractDBBackupRestore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Backup;
 import com.salesforce.multicloudj.dbbackuprestore.driver.BackupStatus;
@@ -27,6 +30,7 @@ import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreStatus;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 
 /**
  * Alibaba Cloud implementation of database backup and restore operations. This implementation uses
@@ -35,16 +39,25 @@ import java.util.List;
  * <p>The HBR service manages TableStore backups through OTS (Open Table Service) snapshots. Backups
  * are created by HBR backup plans and can be restored using the CreateRestoreJob API.
  *
+ * <p>Configured retries apply to snapshot and restore job lookups. CreateRestoreJob has no
+ * idempotency token, so a lost response must not trigger another submission. Connection and read
+ * timeouts apply separately. The total retry budget does not cancel an in-flight request.
+ *
  * @since 0.2.25
  */
 @AutoService(AbstractDBBackupRestore.class)
 public class AliDBBackupRestore extends AbstractDBBackupRestore {
 
-  private Client hbrClient;
+  private static final int MAX_CAUSE_DEPTH = 8;
+
+  private final Client hbrClient;
+  private final RetryExecutor retryExecutor;
 
   /** Default constructor for ServiceLoader. */
   public AliDBBackupRestore() {
     super(new Builder());
+    this.hbrClient = null;
+    this.retryExecutor = new RetryExecutor(null);
   }
 
   /**
@@ -54,7 +67,10 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
    */
   public AliDBBackupRestore(Builder builder) {
     super(builder);
-    this.hbrClient = builder.hbrClient;
+    boolean injected = builder.hbrClient != null;
+    this.hbrClient = injected ? builder.hbrClient : builder.createClient();
+    this.retryExecutor =
+        new RetryExecutor(injected ? null : builder.getRetryConfig(), RetryExecutor::equalJitter);
   }
 
   @Override
@@ -64,27 +80,38 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
 
   @Override
   public SubstrateSdkException mapException(Throwable t) {
-    Boolean retryableHint = null;
-    if (t instanceof TeaException) {
-      retryableHint = AliRetryClassifier.classifyByStatusCode(((TeaException) t).getStatusCode());
-    } else if (t.getCause() instanceof TeaException) {
-      retryableHint =
-          AliRetryClassifier.classifyByStatusCode(
-              ((TeaException) t.getCause()).getStatusCode());
+    return ExceptionHandler.build(ErrorCodeMapping.getException(t), t, retryableHint(t));
+  }
+
+  private <T> T read(Callable<T> lookup) {
+    try {
+      return retryExecutor.executeCall(
+          lookup, failure -> Boolean.TRUE.equals(retryableHint(failure)));
+    } catch (Exception e) {
+      throw mapException(e);
     }
-    return ExceptionHandler.build(ErrorCodeMapping.getException(t), t, retryableHint);
+  }
+
+  private static Boolean retryableHint(Throwable failure) {
+    // Tea wraps transport failures in TeaUnretryableException when SDK retries are disabled.
+    for (int depth = 0; failure != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (failure instanceof TeaRetryableException) {
+        return true;
+      }
+      if (failure instanceof TeaException tea) {
+        return AliRetryClassifier.classifyByStatusCode(tea.getStatusCode());
+      }
+      failure = failure.getCause();
+    }
+    return null;
   }
 
   @Override
   public List<Backup> listBackups() {
 
     DescribeOtsTableSnapshotsRequest request = new DescribeOtsTableSnapshotsRequest();
-    DescribeOtsTableSnapshotsResponse response = null;
-    try {
-      response = hbrClient.describeOtsTableSnapshots(request);
-    } catch (Exception e) {
-      throw new UnknownException("failed to describe OTS table snapshots", e);
-    }
+    DescribeOtsTableSnapshotsResponse response =
+        read(() -> hbrClient.describeOtsTableSnapshots(request));
 
     if (response == null
         || response.getBody() == null
@@ -159,24 +186,16 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
     filters.add(filter);
     request.setFilters(filters);
 
-    try {
-      DescribeRestoreJobs2Response response = hbrClient.describeRestoreJobs2(request);
-
-      if (response.getBody() == null
-          || response.getBody().getRestoreJobs() == null
-          || response.getBody().getRestoreJobs().getRestoreJob().isEmpty()) {
-        throw new ResourceNotFoundException("Restore job not found: " + restoreId);
-      }
-
-      DescribeRestoreJobs2ResponseBody.DescribeRestoreJobs2ResponseBodyRestoreJobsRestoreJob
-          restoreJob = response.getBody().getRestoreJobs().getRestoreJob().get(0);
-      return convertToRestore(restoreJob);
-    } catch (Exception e) {
-      if (e instanceof ResourceNotFoundException) {
-        throw (ResourceNotFoundException) e;
-      }
-      throw new UnknownException("failed to describe restore job", e);
+    DescribeRestoreJobs2Response response = read(() -> hbrClient.describeRestoreJobs2(request));
+    if (response.getBody() == null
+        || response.getBody().getRestoreJobs() == null
+        || response.getBody().getRestoreJobs().getRestoreJob().isEmpty()) {
+      throw new ResourceNotFoundException("Restore job not found: " + restoreId);
     }
+
+    DescribeRestoreJobs2ResponseBody.DescribeRestoreJobs2ResponseBodyRestoreJobsRestoreJob
+        restoreJob = response.getBody().getRestoreJobs().getRestoreJob().get(0);
+    return convertToRestore(restoreJob);
   }
 
   @Override
@@ -320,7 +339,7 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
     }
 
     /**
-     * Sets the Alibaba HBR client.
+     * Sets a caller-managed HBR client, which retains its own retries and timeouts.
      *
      * @param hbrClient the HBR client
      * @return this builder
@@ -336,7 +355,7 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
     }
 
     @Override
-    public com.salesforce.multicloudj.dbbackuprestore.ali.AliDBBackupRestore build() {
+    public AliDBBackupRestore build() {
       if (region == null || region.isEmpty()) {
         throw new IllegalArgumentException("Region is required");
       }
@@ -344,18 +363,34 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
         throw new IllegalArgumentException("table name is required");
       }
 
-      // Create HBR client if not provided
-      if (hbrClient == null) {
-        try {
-          Config config = new Config();
-          config.setRegionId(region);
-          hbrClient = new Client(config);
-        } catch (Exception e) {
-          throw new UnknownException("Failed to create HBR client", e);
-        }
-      }
+      return new AliDBBackupRestore(this);
+    }
 
-      return new com.salesforce.multicloudj.dbbackuprestore.ali.AliDBBackupRestore(this);
+    private Client createClient() {
+      try {
+        return new Client(clientConfig());
+      } catch (Exception e) {
+        throw new UnknownException("Failed to create HBR client", e);
+      }
+    }
+
+    Config clientConfig() {
+      Config config =
+          new Config().setRegionId(region).setCredential(new com.aliyun.credentials.Client());
+      RetryConfig retry = getRetryConfig();
+      if (retry == null) {
+        return config;
+      }
+      Long timeout = retry.getAttemptTimeout();
+      Long total = retry.getTotalTimeout();
+      if (total != null && (timeout == null || total < timeout)) {
+        timeout = total;
+      }
+      if (timeout != null) {
+        int millis = (int) Math.min(timeout, Integer.MAX_VALUE);
+        config.setConnectTimeout(millis).setReadTimeout(millis);
+      }
+      return config;
     }
   }
 }

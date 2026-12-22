@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.dbbackuprestore.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
@@ -10,6 +11,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.dbbackuprestore.driver.AbstractDBBackupRestore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Backup;
 import com.salesforce.multicloudj.dbbackuprestore.driver.BackupStatus;
@@ -62,6 +65,10 @@ public class DBBackupRestoreClientTest {
           DBBackupRestoreClient.builder("mockProviderId");
       builder.withRegion("us-west-2");
       builder.withResourceName("test-database");
+      RetryConfig validConfig = RetryConfig.builder().maxAttempts(3).build();
+      RetryConfig invalidConfig = RetryConfig.builder().maxAttempts(0).build();
+      assertSame(builder, builder.withRetryConfig(validConfig));
+      assertThrows(InvalidArgumentException.class, () -> builder.withRetryConfig(invalidConfig));
 
       DBBackupRestoreClient client = builder.build();
 
