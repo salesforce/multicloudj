@@ -158,6 +158,7 @@ class AwsRdsIamTokenProviderTest {
           CredentialTestContexts.from(
               "jdbc:postgresql://db/app?user=app&multicloudj.jdbc.authPort=" + port, null);
       assertThatThrownBy(() -> provider.token(context))
+          .isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("authPort")
           .hasNoCause();
     }

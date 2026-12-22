@@ -48,7 +48,7 @@ final class GcpIamTokenProvider {
       if (credentials == null) {
         credentials = Objects.requireNonNull(factory.get()).createScoped(List.of(LOGIN_SCOPE));
       }
-      context.deadline().remainingNanos();
+      context.deadline().check();
       AccessToken current = credentials.getAccessToken();
       observe(current);
       Instant expiry =
@@ -78,8 +78,8 @@ final class GcpIamTokenProvider {
               && !token.getExpirationTime().toInstant().isAfter(clock.instant()))) {
         throw new IllegalStateException("No usable database login token returned");
       }
-      observe(credentials.getAccessToken());
-      context.deadline().remainingNanos();
+      observe(token);
+      context.deadline().check();
       // Tokens belong to the IAM identity, not to a global database username or host.
       return new DbCredentials(
           user,

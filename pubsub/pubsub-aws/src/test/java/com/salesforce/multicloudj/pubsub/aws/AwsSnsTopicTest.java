@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.pubsub.driver.Message;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
@@ -66,7 +67,7 @@ public class AwsSnsTopicTest {
     RetryConfig retryConfig = RetryConfig.builder().maxAttempts(5).build();
     try (MockedStatic<SnsClientUtil> snsClientUtil = mockStatic(SnsClientUtil.class)) {
       snsClientUtil
-          .when(() -> SnsClientUtil.buildSnsClient(any(), any(), any(), any()))
+          .when(() -> SnsClientUtil.buildSnsClient(any(), any(), any(), any(), any()))
           .thenReturn(mockSnsClient);
 
       AwsSnsTopic built =
@@ -78,7 +79,32 @@ public class AwsSnsTopicTest {
       built.close();
 
       snsClientUtil.verify(
-          () -> SnsClientUtil.buildSnsClient(eq("us-east-1"), any(), any(), same(retryConfig)));
+          () ->
+              SnsClientUtil.buildSnsClient(
+                  eq("us-east-1"), any(), any(), any(), same(retryConfig)));
+    }
+  }
+
+  @Test
+  void testBuildPassesProxyEndpointToSnsClient() throws Exception {
+    URI proxyEndpoint = URI.create("http://proxy.example.com:8080");
+    try (MockedStatic<SnsClientUtil> snsClientUtil = mockStatic(SnsClientUtil.class)) {
+      snsClientUtil
+          .when(() -> SnsClientUtil.buildSnsClient(any(), any(), any(), any(), any()))
+          .thenReturn(mockSnsClient);
+
+      AwsSnsTopic built =
+          new AwsSnsTopic.Builder()
+              .withTopicName(TOPIC_ARN)
+              .withRegion("us-east-1")
+              .withProxyEndpoint(proxyEndpoint)
+              .build();
+      built.close();
+
+      snsClientUtil.verify(
+          () ->
+              SnsClientUtil.buildSnsClient(
+                  eq("us-east-1"), any(), same(proxyEndpoint), any(), any()));
     }
   }
 

@@ -1,7 +1,6 @@
 package com.salesforce.multicloudj.dbcredentials.client;
 
 import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
-import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
 import com.salesforce.multicloudj.common.observability.MultiCloudJLogger;
 import com.salesforce.multicloudj.common.observability.TracingPolicy;
 import com.salesforce.multicloudj.dbcredentials.driver.AbstractDbCredentials;
@@ -11,6 +10,7 @@ import com.salesforce.multicloudj.dbcredentials.driver.GetDbCredentialsRequest;
 import com.salesforce.multicloudj.dbcredentials.driver.RefreshMode;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.ServiceLoader;
 
 /** Cloud-neutral client for database credentials and recovery from rejected credentials. */
@@ -19,7 +19,7 @@ public class DbCredentialsClient {
   private final MultiCloudJLogger multiCloudJLogger;
 
   protected DbCredentialsClient(AbstractDbCredentials credentials, TracingPolicy tracingPolicy) {
-    this.credentials = java.util.Objects.requireNonNull(credentials);
+    this.credentials = Objects.requireNonNull(credentials);
     this.multiCloudJLogger =
         new MultiCloudJLogger(tracingPolicy, "dbcredentials", credentials.getProviderId());
   }
@@ -39,12 +39,12 @@ public class DbCredentialsClient {
               throw new InvalidArgumentException("A credential request is required");
             }
             var target = ConnectionContext.forRequest(request, Map.of(), null);
-            target.deadline().remainingNanos();
+            target.deadline().check();
             var result = credentials.resolve(target, RefreshMode.CACHED);
-            target.deadline().remainingNanos();
+            target.deadline().check();
             return result.toBuilder().correlationId(context.getCorrelationId()).build();
           } catch (Throwable failure) {
-            throw mapException(failure);
+            throw credentials.mapException(failure);
           }
         });
   }
@@ -60,30 +60,14 @@ public class DbCredentialsClient {
               throw new InvalidArgumentException("A request and rejected credentials are required");
             }
             var target = ConnectionContext.forRequest(request, Map.of(), rejected);
-            target.deadline().remainingNanos();
+            target.deadline().check();
             var result = credentials.resolve(target, RefreshMode.FORCE_REFRESH);
-            target.deadline().remainingNanos();
+            target.deadline().check();
             return result.toBuilder().correlationId(context.getCorrelationId()).build();
           } catch (Throwable failure) {
-            throw mapException(failure);
+            throw credentials.mapException(failure);
           }
         });
-  }
-
-  private SubstrateSdkException mapException(Throwable failure) {
-    if (failure instanceof com.salesforce.multicloudj.common.exceptions.DeadlineExceededException) {
-      return new com.salesforce.multicloudj.common.exceptions.DeadlineExceededException(
-          "Credential deadline exceeded");
-    }
-    if (failure instanceof InvalidArgumentException) {
-      return new InvalidArgumentException("Invalid database authentication configuration");
-    }
-    if (failure
-        instanceof com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException) {
-      return new com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException(
-          "Credential service capacity exceeded");
-    }
-    return credentials.mapException(failure);
   }
 
   public static class Builder {

@@ -198,6 +198,33 @@ class AliDbCredentialsTest {
     }
   }
 
+  @Test
+  void identityResourceCapacityIsReportedAsResourceExhaustion() {
+    var provider =
+        new AliDbCredentials(
+            new AliConfiguration(key -> null),
+            null,
+            Clock.systemUTC(),
+            ignored -> mock(com.aliyun.credentials.Client.class));
+    java.util.function.IntFunction<AliConfiguration> identity =
+        session ->
+            new AliConfiguration(
+                key ->
+                    switch (key) {
+                      case "ALIBABA_CLOUD_REGION_ID" -> "cn-hangzhou";
+                      case "ALIBABA_CLOUD_ROLE_SESSION_NAME" -> "session-" + session;
+                      default -> null;
+                    });
+    for (int session = 0; session < 128; session++) {
+      provider.createClient(identity.apply(session));
+    }
+    var failure =
+        assertThrows(RuntimeException.class, () -> provider.createClient(identity.apply(128)));
+    assertInstanceOf(
+        com.salesforce.multicloudj.common.exceptions.ResourceExhaustedException.class,
+        provider.mapException(failure));
+  }
+
   private com.salesforce.multicloudj.dbcredentials.driver.ConnectionContext target() {
     return CredentialTestContexts.from(
         "jdbc:postgresql://host/db?multicloudj.jdbc.secretName=secret"
@@ -245,7 +272,8 @@ class AliDbCredentialsTest {
           "{\"AccountName\":\" \",\"AccountPassword\":\"pass\"}",
           "{\"AccountName\":\"account\",\"AccountPassword\":7}",
           "{\"AccountName\":\"account\",\"AccountPassword\":\"\"}",
-          "invalid-json"
+          "invalid-json",
+          "{\"AccountName\":\"account\",\"AccountPassword\":\"private-secret"
         }) {
       var sdk = mock(Client.class);
       when(sdk.getSecretValueWithOptions(any(), any()))
@@ -256,7 +284,11 @@ class AliDbCredentialsTest {
       var failure =
           assertThrows(
               RuntimeException.class, () -> provider.resolve(target(), RefreshMode.CACHED));
-      assertInstanceOf(InvalidArgumentException.class, provider.mapException(failure));
+      var mapped = provider.mapException(failure);
+      assertInstanceOf(InvalidArgumentException.class, mapped);
+      for (Throwable cause = mapped; cause != null; cause = cause.getCause()) {
+        assertFalse(String.valueOf(cause.getMessage()).contains("private-secret"));
+      }
     }
     for (GetSecretValueResponse reply :
         new GetSecretValueResponse[] {
