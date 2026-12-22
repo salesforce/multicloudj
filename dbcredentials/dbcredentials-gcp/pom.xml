@@ -8,6 +8,7 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>dbcredentials-gcp</artifactId>
+    <name>MultiCloudJ - DB Credentials GCP</name>
     <dependencies>
         <dependency>
             <groupId>com.google.auto.service</groupId>

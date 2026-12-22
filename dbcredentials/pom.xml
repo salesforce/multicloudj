@@ -9,6 +9,7 @@
     </parent>
     <artifactId>dbcredentials</artifactId>
     <packaging>pom</packaging>
+    <name>MultiCloudJ DB Credentials</name>
     <modules>
         <module>dbcredentials-client</module>
         <module>dbcredentials-aws</module>
