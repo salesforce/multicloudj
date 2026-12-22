@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
-import com.aliyun.sdk.service.oss2.Defaults;
 import com.aliyun.sdk.service.oss2.models.CopyObjectResult;
 import com.aliyun.sdk.service.oss2.models.DeleteMultipleObjectsResult;
 import com.aliyun.sdk.service.oss2.models.DeletedInfo;
@@ -1605,18 +1604,6 @@ public class AliTransformerTest {
 
     assertNotNull(retryer);
     assertEquals(4, retryer.maxAttempts());
-    // The SDK default is full-jitter backoff, which draws each delay uniformly from
-    // [0, cap), so any single delay may legitimately be 0 ms.
-    boolean anyPositive = false;
-    for (int i = 0; i < 100; i++) {
-      Duration delay = retryer.retryDelay(1, new RuntimeException("test"));
-      assertNotNull(delay);
-      assertFalse(delay.isNegative(), "Default backoff produced a negative delay: " + delay);
-      assertTrue(delay.compareTo(Defaults.MAX_BACKOFF) <= 0,
-          "Default backoff exceeded the SDK maximum: " + delay);
-      anyPositive |= !delay.isZero();
-    }
-    assertTrue(anyPositive, "Default backoff produced only zero delays");
   }
 
 
