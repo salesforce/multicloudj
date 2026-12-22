@@ -1,6 +1,8 @@
 package com.salesforce.multicloudj.dbbackuprestore.client;
 
 import com.google.common.collect.ImmutableSet;
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.dbbackuprestore.driver.AbstractDBBackupRestore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Backup;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Restore;
@@ -113,8 +115,13 @@ public class DBBackupRestoreClient implements AutoCloseable {
   }
 
   /**
-   * Restores a table from a backup. The restore operation may take time depending on the backup
-   * size and is async request.
+   * Submits an asynchronous restore job. Use the returned ID with {@link #getRestoreJob(String)}
+   * to check its status.
+   *
+   * <p><strong>Retry behavior varies by provider.</strong> A provider that cannot deduplicate
+   * submissions attempts this request only once, even when {@code maxAttempts} is greater than
+   * one. A timeout can occur after the provider accepts the job. If you receive no ID, check the
+   * destination and the provider's job history before submitting another request.
    *
    * @param request the restore request containing restore configuration
    * @return the unique identifier of the restore operation for status tracking
@@ -172,6 +179,24 @@ public class DBBackupRestoreClient implements AutoCloseable {
      */
     public DBBackupRestoreClientBuilder withResourceName(String resourceName) {
       this.dbBackupRestoreBuilder.withResourceName(resourceName);
+      return this;
+    }
+
+    /**
+     * Configures retries and timeouts for individual backup and restore requests.
+     *
+     * <p>The provider SDK determines which errors are retryable for each operation.
+     * {@code maxAttempts} is an upper bound. If the SDK defines no retryable errors, the request
+     * is attempted once and only the configured timeouts apply. A provider may retry a status
+     * lookup but submit the restore only once. The submission timeout covers only the request
+     * to start the job. A caller-supplied SDK client keeps its own settings.
+     *
+     * @param retryConfig the retry configuration, or {@code null} to use the provider's defaults
+     * @return this builder
+     * @throws InvalidArgumentException if the retry configuration is invalid
+     */
+    public DBBackupRestoreClientBuilder withRetryConfig(RetryConfig retryConfig) {
+      this.dbBackupRestoreBuilder.withRetryConfig(retryConfig);
       return this;
     }
 

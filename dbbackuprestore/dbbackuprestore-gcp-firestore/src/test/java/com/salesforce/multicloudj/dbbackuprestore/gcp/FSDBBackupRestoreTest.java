@@ -6,20 +6,27 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.api.gax.longrunning.OperationFuture;
+import com.google.api.gax.retrying.RetrySettings;
+import com.google.api.gax.rpc.ApiCallContext;
 import com.google.api.gax.rpc.ApiException;
 import com.google.api.gax.rpc.StatusCode;
+import com.google.api.gax.rpc.UnaryCallable;
 import com.google.cloud.firestore.v1.FirestoreAdminClient;
+import com.google.cloud.firestore.v1.FirestoreAdminSettings;
 import com.google.firestore.admin.v1.Backup;
 import com.google.firestore.admin.v1.Database;
 import com.google.firestore.admin.v1.ListBackupsResponse;
 import com.google.firestore.admin.v1.RestoreDatabaseMetadata;
 import com.google.firestore.admin.v1.RestoreDatabaseRequest;
+import com.google.longrunning.GetOperationRequest;
 import com.google.longrunning.Operation;
 import com.google.longrunning.OperationsClient;
 import com.google.protobuf.Any;
@@ -29,10 +36,13 @@ import com.salesforce.multicloudj.common.exceptions.ResourceAlreadyExistsExcepti
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.UnAuthorizedException;
 import com.salesforce.multicloudj.common.exceptions.UnknownException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.dbbackuprestore.driver.BackupStatus;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Restore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreRequest;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreStatus;
+import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -42,6 +52,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /** Unit tests for FSDBBackupRestore. */
@@ -51,6 +62,7 @@ public class FSDBBackupRestoreTest {
   @Mock private FirestoreAdminClient mockFirestoreClient;
 
   @Mock private OperationsClient mockOperationsClient;
+  @Mock private UnaryCallable<GetOperationRequest, Operation> getOperation;
 
   private FSDBBackupRestore dbBackupRestore;
   private static final String DATABASE_ID = "(default)";
@@ -317,7 +329,9 @@ public class FSDBBackupRestoreTest {
     }
 
     when(mockFirestoreClient.getOperationsClient()).thenReturn(mockOperationsClient);
-    when(mockOperationsClient.getOperation(restoreId)).thenReturn(operationBuilder.build());
+    when(mockOperationsClient.getOperationCallable()).thenReturn(getOperation);
+    GetOperationRequest request = GetOperationRequest.newBuilder().setName(restoreId).build();
+    when(getOperation.call(request, null)).thenReturn(operationBuilder.build());
 
     Restore restore = dbBackupRestore.getRestoreJob(restoreId);
 
@@ -327,7 +341,7 @@ public class FSDBBackupRestoreTest {
         "projects/my-project/locations/us-central1/backups/backup-789", restore.getBackupId());
     assertEquals("projects/my-project/databases/restored-db", restore.getTargetResource());
     verify(mockFirestoreClient, times(1)).getOperationsClient();
-    verify(mockOperationsClient, times(1)).getOperation(restoreId);
+    verify(getOperation).call(request, null);
 
     return restore;
   }
@@ -404,12 +418,18 @@ public class FSDBBackupRestoreTest {
     FSDBBackupRestore instance =
         builder
             .withFirestoreAdminClient(mockFirestoreClient)
+            .withRetryConfig(fixedRetryConfig())
             .withRegion(LOCATION)
             .withResourceName(DATABASE_ID)
             .build();
 
     assertNotNull(instance);
     assertEquals("gcp-firestore", instance.getProviderId());
+    when(mockFirestoreClient.getOperationsClient()).thenReturn(mockOperationsClient);
+    when(mockOperationsClient.getOperationCallable()).thenReturn(getOperation);
+    when(getOperation.call(GetOperationRequest.newBuilder().setName("op").build(), null))
+        .thenReturn(Operation.newBuilder().setName("op").build());
+    assertEquals("op", instance.getRestoreJob("op").getRestoreId());
   }
 
   @Test
@@ -427,5 +447,142 @@ public class FSDBBackupRestoreTest {
     doNothing().when(mockFirestoreClient).close();
     dbBackupRestore.close();
     verify(mockFirestoreClient, times(1)).close();
+  }
+
+  @Test
+  void testRetryConfigPreservesSingleAttemptAndAppliesTimeout() throws IOException {
+    FirestoreAdminSettings settings = buildFirestoreAdminSettings(fixedRetryConfig());
+
+    for (var call :
+        List.of(
+            settings.listBackupsSettings(),
+            settings.getBackupSettings(),
+            settings.restoreDatabaseOperationSettings().getInitialCallSettings())) {
+      assertTrue(call.getRetryableCodes().isEmpty());
+      assertEquals(Duration.ofSeconds(2), call.getRetrySettings().getTotalTimeoutDuration());
+    }
+  }
+
+  @Test
+  void testTotalTimeoutAlonePreservesShorterRestoreDeadline() throws IOException {
+    var defaults = FirestoreAdminSettings.newBuilder().restoreDatabaseOperationSettings();
+    var timeout = defaults.getInitialCallSettings().getRetrySettings().getTotalTimeoutDuration();
+    var config = RetryConfig.builder().totalTimeout(timeout.toMillis() * 2).build();
+    var settings = buildFirestoreAdminSettings(config);
+
+    var initial = settings.restoreDatabaseOperationSettings().getInitialCallSettings();
+    assertEquals(timeout, initial.getRetrySettings().getTotalTimeoutDuration());
+    assertEquals(
+        timeout.multipliedBy(2),
+        settings.getBackupSettings().getRetrySettings().getTotalTimeoutDuration());
+  }
+
+  @Test
+  void testSingleAttemptRespectsShorterTotalTimeout() throws IOException {
+    FirestoreAdminSettings settings =
+        buildFirestoreAdminSettings(
+            RetryConfig.builder().maxAttempts(1).attemptTimeout(5000L).totalTimeout(700L).build());
+
+    var initial = settings.restoreDatabaseOperationSettings().getInitialCallSettings();
+    assertEquals(Duration.ofMillis(700), initial.getRetrySettings().getTotalTimeoutDuration());
+    assertEquals(1, settings.getBackupSettings().getRetrySettings().getMaxAttempts());
+    assertEquals(
+        Duration.ofMillis(700),
+        settings.getBackupSettings().getRetrySettings().getTotalTimeoutDuration());
+  }
+
+  @Test
+  void testConfigWithoutTimeoutKeepsSingleAttemptDefaults() throws IOException {
+    FirestoreAdminSettings defaults = FirestoreAdminSettings.newBuilder().build();
+    for (RetryConfig config :
+        List.of(
+            RetryConfig.builder().build(),
+            RetryConfig.builder().maxAttempts(3).build(),
+            RetryConfig.builder().mode(RetryConfig.Mode.FIXED).fixedDelayMillis(100).build())) {
+      var settings = buildFirestoreAdminSettings(config);
+      assertTrue(settings.listBackupsSettings().getRetryableCodes().isEmpty());
+      assertTrue(settings.getBackupSettings().getRetryableCodes().isEmpty());
+      assertEquals(
+          defaults.listBackupsSettings().getRetrySettings(),
+          settings.listBackupsSettings().getRetrySettings());
+      assertEquals(
+          defaults.getBackupSettings().getRetrySettings(),
+          settings.getBackupSettings().getRetrySettings());
+      var initial = settings.restoreDatabaseOperationSettings().getInitialCallSettings();
+      assertTrue(initial.getRetryableCodes().isEmpty());
+      assertEquals(
+          defaults.restoreDatabaseOperationSettings().getInitialCallSettings().getRetrySettings(),
+          initial.getRetrySettings());
+    }
+  }
+
+  @Test
+  void testTimeoutOnlyDoesNotEnableBackupRetries() throws IOException {
+    for (RetryConfig config :
+        List.of(
+            RetryConfig.builder().attemptTimeout(2000L).build(),
+            RetryConfig.builder().totalTimeout(2000L).build())) {
+      FirestoreAdminSettings settings = buildFirestoreAdminSettings(config);
+      assertTrue(settings.listBackupsSettings().getRetryableCodes().isEmpty());
+      assertTrue(settings.getBackupSettings().getRetryableCodes().isEmpty());
+      assertEquals(
+          Duration.ofSeconds(2),
+          settings.listBackupsSettings().getRetrySettings().getTotalTimeoutDuration());
+    }
+  }
+
+  @Test
+  void testBuildPassesRetryConfigToAdminAndOperationsClients() throws IOException {
+    try (MockedStatic<FirestoreAdminClient> mockedClient =
+        mockStatic(FirestoreAdminClient.class)) {
+      mockedClient
+          .when(() -> FirestoreAdminClient.create(any(FirestoreAdminSettings.class)))
+          .thenReturn(mockFirestoreClient);
+
+      FSDBBackupRestore.Builder builder =
+          new FSDBBackupRestore.Builder().withRegion(LOCATION).withResourceName(DATABASE_ID);
+      FSDBBackupRestore driver = builder.withRetryConfig(fixedRetryConfig()).build();
+
+      GetOperationRequest request = GetOperationRequest.newBuilder().setName("op").build();
+      when(mockFirestoreClient.getOperationsClient()).thenReturn(mockOperationsClient);
+      when(mockOperationsClient.getOperationCallable()).thenReturn(getOperation);
+      when(getOperation.call(eq(request), any(ApiCallContext.class)))
+          .thenReturn(Operation.newBuilder().setName("op").build());
+      assertEquals("op", driver.getRestoreJob("op").getRestoreId());
+      ArgumentCaptor<ApiCallContext> context = ArgumentCaptor.forClass(ApiCallContext.class);
+      verify(getOperation).call(eq(request), context.capture());
+      RetrySettings retries = context.getValue().getRetrySettings();
+      assertEquals(4, retries.getMaxAttempts());
+      assertEquals(Duration.ofMillis(100), retries.getInitialRetryDelayDuration());
+      assertEquals(Duration.ofSeconds(2), retries.getInitialRpcTimeoutDuration());
+      assertEquals(Duration.ofSeconds(10), retries.getTotalTimeoutDuration());
+
+      builder.withRetryConfig(null).build();
+      ArgumentCaptor<FirestoreAdminSettings> settings =
+          ArgumentCaptor.forClass(FirestoreAdminSettings.class);
+      mockedClient.verify(() -> FirestoreAdminClient.create(settings.capture()), times(2));
+      var configured = settings.getAllValues().get(0).getBackupSettings().getRetrySettings();
+      assertEquals(Duration.ofSeconds(2), configured.getTotalTimeoutDuration());
+      assertEquals(
+          FirestoreAdminSettings.newBuilder().getBackupSettings().getRetrySettings(),
+          settings.getValue().getBackupSettings().getRetrySettings());
+    }
+  }
+
+  private static FirestoreAdminSettings buildFirestoreAdminSettings(RetryConfig config)
+      throws IOException {
+    var settings = FirestoreAdminSettings.newBuilder();
+    FSDBBackupRestore.Builder.applyRetryConfig(settings, config);
+    return settings.build();
+  }
+
+  private static RetryConfig fixedRetryConfig() {
+    return RetryConfig.builder()
+        .mode(RetryConfig.Mode.FIXED)
+        .maxAttempts(4)
+        .fixedDelayMillis(100)
+        .attemptTimeout(2000L)
+        .totalTimeout(10000L)
+        .build();
   }
 }
