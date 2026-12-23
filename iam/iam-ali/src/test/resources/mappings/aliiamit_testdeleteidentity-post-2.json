@@ -1,0 +1,40 @@
+{
+  "id" : "a9aaba47-aa6c-406e-a590-42df744f4d35",
+  "name" : "AliIamIT_testDeleteIdentity-POST-2",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "ListPoliciesForRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "1"
+      }
+    },
+    "queryParameters" : {
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-identityDelete"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Policies\":{\"Policy\":[]},\"RequestId\":\"01A28BEE-28B9-57E8-A07F-59A7CE7432FC\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "7Y72elkaNY5FoBiJwTtsLbw7",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-28B9-57E8-A07F-59A7CE7432FC",
+      "Date" : "Sat, 19 Dec 2026 01:32:50 GMT",
+      "x-acs-trace-id" : "7b88ff1f8ebbd3bb9c4f5e5aaadff1d1",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "a9aaba47-aa6c-406e-a590-42df744f4d35",
+  "persistent" : true,
+  "insertionIndex" : 60
+}

@@ -1,0 +1,50 @@
+{
+  "id" : "45be5d5b-fc23-45dc-9c8d-18aade07c6d0",
+  "name" : "AliIamIT_testGetIdentity-POST-1",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "ListPolicies"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "PolicyType" : {
+        "hasExactly" : [ {
+          "equalTo" : "Custom"
+        } ]
+      },
+      "MaxItems" : {
+        "hasExactly" : [ {
+          "equalTo" : "1000"
+        } ]
+      },
+      "Tag" : {
+        "hasExactly" : [ {
+          "equalTo" : "[{\"Value\":\"inline-policy\",\"Key\":\"multicloudj-managed\"},{\"Value\":\"multicloudj-it-identityGet\",\"Key\":\"multicloudj-role\"}]"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Policies\":{\"Policy\":[]},\"RequestId\":\"01A28BEE-5841-5867-B506-642656802D5D\",\"IsTruncated\":false}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "9pfcj1yb2BrokQp6dK6ZOMw7",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BEE-5841-5867-B506-642656802D5D",
+      "Date" : "Sat, 19 Dec 2026 01:33:03 GMT",
+      "x-acs-trace-id" : "757b5ff015eaeb8aa913794df9a98923",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "45be5d5b-fc23-45dc-9c8d-18aade07c6d0",
+  "persistent" : true,
+  "insertionIndex" : 76
+}

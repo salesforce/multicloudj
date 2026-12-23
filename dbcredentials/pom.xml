@@ -4,11 +4,12 @@
     <parent>
         <groupId>com.salesforce.multicloudj</groupId>
         <artifactId>multicloudj-parent</artifactId>
-        <version>0.5.1-SNAPSHOT</version>
+        <version>0.5.2-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>dbcredentials</artifactId>
     <packaging>pom</packaging>
+    <name>MultiCloudJ DB Credentials</name>
     <modules>
         <module>dbcredentials-client</module>
         <module>dbcredentials-aws</module>

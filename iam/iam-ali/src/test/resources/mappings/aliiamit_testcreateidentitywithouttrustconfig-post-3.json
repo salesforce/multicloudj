@@ -1,0 +1,40 @@
+{
+  "id" : "52c8a8e8-e6ba-4f29-ad8f-ea6e13764b4c",
+  "name" : "AliIamIT_testCreateIdentityWithoutTrustConfig-POST-3",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "GetRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "1"
+      }
+    },
+    "queryParameters" : {
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-identity"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Role\":{\"UpdateDate\":\"2026-12-19T01:32:19Z\",\"MaxSessionDuration\":3600,\"RoleName\":\"multicloudj-it-identity\",\"Description\":\"Test identity for MultiCloudJ integration tests\",\"AssumeRolePolicyDocument\":\"{\\n    \\\"Statement\\\": [{\\n            \\\"Action\\\": \\\"sts:AssumeRole\\\",\\n            \\\"Effect\\\": \\\"Allow\\\",\\n            \\\"Principal\\\": {\\\"RAM\\\": [\\\"acs:ram::1099202394511537:root\\\"]}}],\\n    \\\"Version\\\": \\\"1\\\"}\",\"AllowConsoleLogin\":true,\"Arn\":\"acs:ram::1099202394511537:role/multicloudj-it-identity\",\"IsServiceLinkedRole\":false,\"CreateDate\":\"2026-12-19T01:32:19Z\",\"RoleId\":\"300558490149877871\",\"RolePrincipalName\":\"multicloudj-it-identity@role.1099202394511537.onaliyunservice.com\"},\"RequestId\":\"01A28BED-B1DE-5F3C-A305-34C5AF5B5BF3\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "7wrjGDT0qS670B6iAm4wfWw3",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BED-B1DE-5F3C-A305-34C5AF5B5BF3",
+      "Date" : "Sat, 19 Dec 2026 01:32:20 GMT",
+      "x-acs-trace-id" : "27ee6cd036d19389e432f9179acc64b7",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "52c8a8e8-e6ba-4f29-ad8f-ea6e13764b4c",
+  "persistent" : true,
+  "insertionIndex" : 13
+}

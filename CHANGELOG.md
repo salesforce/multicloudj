@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.1](https://github.com/salesforce/multicloudj/compare/multicloudj-v0.5.0...multicloudj-v0.5.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **dbcredentials:** add POM names required by Maven Central ([#827](https://github.com/salesforce/multicloudj/issues/827)) ([eff7450](https://github.com/salesforce/multicloudj/commit/eff7450917d8de694e14a09c4975df6990002a49))
+
+
+### PubSub
+
+* honor proxyEndpoint for AWS SQS and SNS clients ([#809](https://github.com/salesforce/multicloudj/issues/809)) ([23d28b9](https://github.com/salesforce/multicloudj/commit/23d28b9a3725b8153926ec300daa4631bb55f5ea))
+
+
+### IAM
+
+* add Alibaba Cloud IAM conformance tests ([#823](https://github.com/salesforce/multicloudj/issues/823)) ([1b3fc7f](https://github.com/salesforce/multicloudj/commit/1b3fc7f0532e2cdfd6bb27cdebd184916a255eac))
+
 ## [0.5.0](https://github.com/salesforce/multicloudj/compare/multicloudj-v0.4.17...multicloudj-v0.5.0) (2026-12-21)
 
 

@@ -1,0 +1,45 @@
+{
+  "id" : "14a6988b-6b36-42c4-a909-468da835a95f",
+  "name" : "AliIamIT_testRemovePolicy-POST-0",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "DeletePolicy"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "2"
+      }
+    },
+    "queryParameters" : {
+      "CascadingDelete" : {
+        "hasExactly" : [ {
+          "equalTo" : "false"
+        } ]
+      },
+      "PolicyName" : {
+        "hasExactly" : [ {
+          "equalTo" : "mcj-67a102feec01-multicloudj-it-policy"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"RequestId\":\"01A28BED-FCBB-51EC-980A-26C6ECAC4033\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "53YQnIWUZYHLMzJjk3Fu8nQ2",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BED-FCBB-51EC-980A-26C6ECAC4033",
+      "Date" : "Sat, 19 Dec 2026 01:32:39 GMT",
+      "x-acs-trace-id" : "2ac30d2d1e43c5d8a9dade5c360b97a4",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "14a6988b-6b36-42c4-a909-468da835a95f",
+  "persistent" : true,
+  "insertionIndex" : 31
+}

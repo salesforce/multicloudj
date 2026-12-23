@@ -4,10 +4,11 @@
     <parent>
         <groupId>com.salesforce.multicloudj</groupId>
         <artifactId>dbcredentials</artifactId>
-        <version>0.5.1-SNAPSHOT</version>
+        <version>0.5.2-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>dbcredentials-gcp</artifactId>
+    <name>MultiCloudJ - DB Credentials GCP</name>
     <dependencies>
         <dependency>
             <groupId>com.google.auto.service</groupId>

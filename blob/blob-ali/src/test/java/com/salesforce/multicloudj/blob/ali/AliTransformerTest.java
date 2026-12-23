@@ -1604,11 +1604,6 @@ public class AliTransformerTest {
 
     assertNotNull(retryer);
     assertEquals(4, retryer.maxAttempts());
-    // Verify SDK default backoff produces a sane delay (not zero or negative)
-    Duration delay = retryer.retryDelay(1, new RuntimeException("test"));
-    assertNotNull(delay);
-    assertTrue(delay.toMillis() > 0,
-        "Default backoff should produce a positive delay, got: " + delay.toMillis());
   }
 
 

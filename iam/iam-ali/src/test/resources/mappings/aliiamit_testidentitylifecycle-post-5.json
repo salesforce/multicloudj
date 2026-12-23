@@ -1,0 +1,50 @@
+{
+  "id" : "304f1818-8399-4720-b122-da7ac2bb7234",
+  "name" : "AliIamIT_testIdentityLifecycle-POST-5",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "CreateRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-identityLifeCycle"
+        } ]
+      },
+      "Description" : {
+        "hasExactly" : [ {
+          "equalTo" : "Test identity for lifecycle test"
+        } ]
+      },
+      "AssumeRolePolicyDocument" : {
+        "hasExactly" : [ {
+          "equalTo" : "{\"Version\":\"1\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRole\",\"Principal\":{\"RAM\":[\"acs:ram::1099202394511537:root\"]}}]}"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"Role\":{\"MaxSessionDuration\":3600,\"RoleName\":\"multicloudj-it-identityLifeCycle\",\"Description\":\"Test identity for lifecycle test\",\"AssumeRolePolicyDocument\":\"{\\n    \\\"Statement\\\": [{\\n            \\\"Action\\\": \\\"sts:AssumeRole\\\",\\n            \\\"Effect\\\": \\\"Allow\\\",\\n            \\\"Principal\\\": {\\\"RAM\\\": [\\\"acs:ram::1099202394511537:root\\\"]}}],\\n    \\\"Version\\\": \\\"1\\\"}\",\"AllowConsoleLogin\":true,\"Arn\":\"acs:ram::1099202394511537:role/multicloudj-it-identitylifecycle\",\"CreateDate\":\"2026-12-19T01:32:23Z\",\"RoleId\":\"300980481108845507\"},\"RequestId\":\"01A28BED-BCFF-5A46-8932-0E7538D73B7E\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "5Q0+2PRr/Nv3Ev9xqpTmz4g4",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BED-BCFF-5A46-8932-0E7538D73B7E",
+      "Date" : "Sat, 19 Dec 2026 01:32:23 GMT",
+      "x-acs-trace-id" : "3b03edc19d099965a591bc2444e3de19",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "304f1818-8399-4720-b122-da7ac2bb7234",
+  "persistent" : true,
+  "insertionIndex" : 21
+}

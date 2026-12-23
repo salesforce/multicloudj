@@ -1,0 +1,50 @@
+{
+  "id" : "0ce55249-b5a7-48ec-aca3-cecc6bc44348",
+  "name" : "AliIamIT_testRemovePolicy-POST-4",
+  "request" : {
+    "urlPath" : "/",
+    "method" : "POST",
+    "headers" : {
+      "x-acs-action" : {
+        "equalTo" : "DetachPolicyFromRole"
+      },
+      "X-Query-Param-Count" : {
+        "equalTo" : "3"
+      }
+    },
+    "queryParameters" : {
+      "PolicyType" : {
+        "hasExactly" : [ {
+          "equalTo" : "Custom"
+        } ]
+      },
+      "RoleName" : {
+        "hasExactly" : [ {
+          "equalTo" : "multicloudj-it-role"
+        } ]
+      },
+      "PolicyName" : {
+        "hasExactly" : [ {
+          "equalTo" : "mcj-67a102feec01-multicloudj-it-policy"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"RequestId\":\"01A28BED-F206-51FB-BD01-B784E768121A\"}",
+    "headers" : {
+      "Keep-Alive" : "timeout=25",
+      "Access-Control-Expose-Headers" : "*",
+      "ETag" : "5VPcYW0bTPXLiSscVav+/DA2",
+      "Access-Control-Allow-Origin" : "*",
+      "x-acs-request-id" : "01A28BED-F206-51FB-BD01-B784E768121A",
+      "Date" : "Sat, 19 Dec 2026 01:32:36 GMT",
+      "x-acs-trace-id" : "a60236a3c3b7b14523dd8535f38638ed",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "0ce55249-b5a7-48ec-aca3-cecc6bc44348",
+  "persistent" : true,
+  "insertionIndex" : 35
+}
