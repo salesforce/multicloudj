@@ -4,7 +4,7 @@
     <parent>
         <groupId>com.salesforce.multicloudj</groupId>
         <artifactId>dbcredentials</artifactId>
-        <version>0.5.2-SNAPSHOT</version>
+        <version>0.5.2</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>dbcredentials-client</artifactId>
