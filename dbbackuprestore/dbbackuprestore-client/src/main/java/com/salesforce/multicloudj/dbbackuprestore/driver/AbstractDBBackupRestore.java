@@ -1,6 +1,8 @@
 package com.salesforce.multicloudj.dbbackuprestore.driver;
 
+import com.salesforce.multicloudj.common.exceptions.InvalidArgumentException;
 import com.salesforce.multicloudj.common.provider.Provider;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import java.util.List;
 import lombok.Getter;
 
@@ -88,6 +90,7 @@ public abstract class AbstractDBBackupRestore implements Provider, AutoCloseable
       implements Provider.Builder {
     @Getter protected String region;
     @Getter protected String resourceName;
+    @Getter protected RetryConfig retryConfig;
     protected String providerId;
 
     /**
@@ -109,6 +112,21 @@ public abstract class AbstractDBBackupRestore implements Provider, AutoCloseable
      */
     public B withResourceName(String resourceName) {
       this.resourceName = resourceName;
+      return self();
+    }
+
+    /**
+     * Sets the retry configuration.
+     *
+     * @param retryConfig the retry configuration, or {@code null} to use the provider's defaults
+     * @return this builder
+     * @throws InvalidArgumentException if the retry configuration is invalid
+     */
+    public B withRetryConfig(RetryConfig retryConfig) {
+      if (retryConfig != null) {
+        retryConfig.validate();
+      }
+      this.retryConfig = retryConfig;
       return self();
     }
 

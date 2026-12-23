@@ -6,16 +6,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
+import com.salesforce.multicloudj.common.retries.RetryConfig;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Backup;
 import com.salesforce.multicloudj.dbbackuprestore.driver.BackupStatus;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Restore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreRequest;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreStatus;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -25,7 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.services.backup.BackupClient;
 import software.amazon.awssdk.services.backup.model.CalculatedLifecycle;
 import software.amazon.awssdk.services.backup.model.DescribeRecoveryPointRequest;
@@ -409,9 +414,12 @@ public class AwsDBBackupRestoreTest {
             .withRegion("us-east-1")
             .withResourceName("my-table")
             .withBackupClient(mockBackupClient)
+            .withRetryConfig(RetryConfig.builder().maxAttempts(4).build())
             .build();
     assertNotNull(instance);
     assertEquals("aws", instance.getProviderId());
+    instance.close();
+    verify(mockBackupClient).close();
   }
 
   @Test
@@ -448,5 +456,48 @@ public class AwsDBBackupRestoreTest {
 
     // Clean up
     instance.close();
+  }
+
+  @Test
+  void testBuildBackupClientAppliesRetryConfig() {
+    RetryConfig retryConfig =
+        RetryConfig.builder()
+            .mode(RetryConfig.Mode.FIXED)
+            .maxAttempts(4)
+            .fixedDelayMillis(100)
+            .attemptTimeout(2000L)
+            .totalTimeout(10000L)
+            .build();
+    AwsDBBackupRestore.Builder builder =
+        new AwsDBBackupRestore.Builder().withRegion("us-west-2").withRetryConfig(retryConfig);
+
+    try (BackupClient client = AwsDBBackupRestore.Builder.buildBackupClient(builder)) {
+      ClientOverrideConfiguration config =
+          client.serviceClientConfiguration().overrideConfiguration();
+      assertEquals(4, config.retryStrategy().get().maxAttempts());
+      assertEquals(Duration.ofMillis(2000), config.apiCallAttemptTimeout().get());
+      assertEquals(Duration.ofMillis(10000), config.apiCallTimeout().get());
+    }
+  }
+
+  @Test
+  void testClearingRetryConfigRestoresSdkDefaultsOnNextBuild() {
+    var first = BackupClient.builder();
+    var second = BackupClient.builder();
+    try (MockedStatic<BackupClient> factory = mockStatic(BackupClient.class)) {
+      factory.when(BackupClient::builder).thenReturn(first, second);
+      AwsDBBackupRestore.Builder builder =
+          new AwsDBBackupRestore.Builder().withRegion("us-west-2").withResourceName(TABLE_ARN);
+      RetryConfig config = RetryConfig.builder().maxAttempts(4).attemptTimeout(2000L).build();
+
+      try (var configured = builder.withRetryConfig(config).build();
+          var defaults = builder.withRetryConfig(null).build()) {
+        factory.verify(BackupClient::builder, times(2));
+        assertEquals(4, first.overrideConfiguration().retryStrategy().orElseThrow().maxAttempts());
+        assertTrue(second.overrideConfiguration().retryStrategy().isEmpty());
+        assertTrue(second.overrideConfiguration().apiCallAttemptTimeout().isEmpty());
+        assertTrue(second.overrideConfiguration().apiCallTimeout().isEmpty());
+      }
+    }
   }
 }

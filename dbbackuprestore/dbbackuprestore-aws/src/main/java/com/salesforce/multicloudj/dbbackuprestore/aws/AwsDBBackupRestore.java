@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.dbbackuprestore.aws;
 import com.google.auto.service.AutoService;
 import com.salesforce.multicloudj.common.aws.AwsConstants;
 import com.salesforce.multicloudj.common.aws.AwsRetryClassifier;
+import com.salesforce.multicloudj.common.aws.AwsRetryStrategies;
 import com.salesforce.multicloudj.common.exceptions.ExceptionHandler;
 import com.salesforce.multicloudj.common.exceptions.ResourceNotFoundException;
 import com.salesforce.multicloudj.common.exceptions.SubstrateSdkException;
@@ -20,6 +21,7 @@ import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.backup.BackupClient;
+import software.amazon.awssdk.services.backup.BackupClientBuilder;
 import software.amazon.awssdk.services.backup.model.DescribeRecoveryPointRequest;
 import software.amazon.awssdk.services.backup.model.DescribeRecoveryPointResponse;
 import software.amazon.awssdk.services.backup.model.DescribeRestoreJobRequest;
@@ -57,8 +59,12 @@ public class AwsDBBackupRestore extends AbstractDBBackupRestore {
    * @param builder the builder containing configuration
    */
   public AwsDBBackupRestore(Builder builder) {
+    this(builder, builder.backupClient);
+  }
+
+  private AwsDBBackupRestore(Builder builder, BackupClient backupClient) {
     super(builder);
-    this.backupClient = builder.backupClient;
+    this.backupClient = backupClient;
     this.tableArn = builder.getResourceName();
   }
 
@@ -303,12 +309,17 @@ public class AwsDBBackupRestore extends AbstractDBBackupRestore {
         throw new IllegalArgumentException("Table ARN is required");
       }
 
-      // Create backup client if not provided
-      if (backupClient == null) {
-        backupClient = BackupClient.builder().region(Region.of(region)).build();
-      }
+      return new AwsDBBackupRestore(
+          this, backupClient == null ? buildBackupClient(this) : backupClient);
+    }
 
-      return new AwsDBBackupRestore(this);
+    static BackupClient buildBackupClient(Builder builder) {
+      BackupClientBuilder clientBuilder = BackupClient.builder().region(Region.of(builder.region));
+      if (builder.getRetryConfig() != null) {
+        clientBuilder.overrideConfiguration(
+            config -> AwsRetryStrategies.applyRetryConfig(config, builder.getRetryConfig()));
+      }
+      return clientBuilder.build();
     }
   }
 }
