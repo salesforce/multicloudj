@@ -118,8 +118,9 @@ public class DBBackupRestoreClient implements AutoCloseable {
    * Submits an asynchronous restore job. Use the returned ID with {@link #getRestoreJob(String)}
    * to check its status.
    *
-   * <p>If the provider cannot deduplicate submissions, MultiCloudJ calls the provider SDK once.
-   * The underlying transport may still resend the request. A timeout can occur after the provider
+   * <p><strong>Retry behavior varies by provider.</strong> If the provider cannot deduplicate
+   * submissions, MultiCloudJ calls the SDK once even when {@code maxAttempts} is greater than
+   * one. The transport may still resend the request. A timeout can occur after the provider
    * accepts the job. If you receive no ID, check the destination and the provider's job history
    * before submitting another request.
    *
@@ -185,11 +186,13 @@ public class DBBackupRestoreClient implements AutoCloseable {
     /**
      * Configures retries and timeouts for individual backup and restore requests.
      *
-     * <p>Retryable errors vary by provider and operation. {@code maxAttempts} limits attempts
-     * under the configured retry policy, including the initial attempt. A single attempt may
-     * involve multiple HTTP requests. A provider may retry a status lookup but submit the
-     * restore only once. The submission timeout covers only the request to start the job.
-     * A caller-supplied SDK client keeps its own settings.
+     * <p>Retryable errors vary by provider and operation. {@code maxAttempts} limits the number
+     * of attempts, including the initial attempt. One attempt may involve multiple HTTP requests.
+     * If an operation has no retryable errors, only the configured timeouts apply.
+     *
+     * <p>A provider may retry a status lookup but submit the restore only once. The submission
+     * timeout covers only the request to start the job. A caller-supplied SDK client keeps its
+     * own settings.
      *
      * @param retryConfig the retry configuration, or {@code null} to use the provider's defaults
      * @return this builder
