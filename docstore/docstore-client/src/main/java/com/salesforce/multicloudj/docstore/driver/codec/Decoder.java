@@ -1,5 +1,7 @@
 package com.salesforce.multicloudj.docstore.driver.codec;
 
+import java.time.Instant;
+
 /**
  * Decoder defines methods for decoding a given format of data to the java native types such as User
  * defined classes or the {@code Map<String, Object>}. It supports decoding null values, primitive
@@ -20,6 +22,11 @@ public interface Decoder {
   Double asDouble();
 
   byte[] asBytes();
+
+  /** Decodes an instant if supported, otherwise throws {@link UnsupportedOperationException}. */
+  default Instant asInstant() {
+    throw new UnsupportedOperationException("Instant decoding is not supported");
+  }
 
   Boolean asBool();
 

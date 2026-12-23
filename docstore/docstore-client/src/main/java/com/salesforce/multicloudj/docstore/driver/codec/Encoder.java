@@ -1,5 +1,7 @@
 package com.salesforce.multicloudj.docstore.driver.codec;
 
+import java.time.Instant;
+
 /**
  * Encoder defines methods for encoding various data types into a target format. It supports
  * encoding null values, primitive types (booleans, strings, integers, floats), byte arrays, lists,
@@ -21,6 +23,11 @@ public interface Encoder {
   void encodeFloat(double value);
 
   void encodeBytes(byte[] bytes);
+
+  /** Encodes an instant if supported, otherwise throws {@link UnsupportedOperationException}. */
+  default void encodeInstant(Instant value) {
+    throw new UnsupportedOperationException("Instant encoding is not supported");
+  }
 
   Encoder encodeList(int n);
 

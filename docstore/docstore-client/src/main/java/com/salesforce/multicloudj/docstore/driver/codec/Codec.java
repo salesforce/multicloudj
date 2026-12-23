@@ -9,6 +9,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -56,6 +57,8 @@ public class Codec {
       enc.encodeString((String) v);
     } else if (v instanceof byte[]) {
       enc.encodeBytes((byte[]) v);
+    } else if (v instanceof Instant) {
+      enc.encodeInstant((Instant) v);
     } else if (clazz.isArray()) {
       encodeArray(v, enc);
     } else if (v instanceof Collection) {
@@ -294,6 +297,10 @@ public class Codec {
       } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
         throw new RuntimeException(e);
       }
+    }
+
+    if (Instant.class.isAssignableFrom(target)) {
+      return decoder.asInstant();
     }
 
     if (Integer.class.isAssignableFrom(target) || int.class.isAssignableFrom(target)) {

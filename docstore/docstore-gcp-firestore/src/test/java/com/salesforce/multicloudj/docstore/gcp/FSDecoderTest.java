@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.docstore.gcp;
 
 import com.google.firestore.v1.Value;
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Timestamp;
 import com.salesforce.multicloudj.docstore.driver.codec.Codec;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -14,6 +15,38 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class FSDecoderTest {
+  @Test
+  public void testAsInstantNullAndWrongType() {
+    Assertions.assertNull(new FSDecoder(null).asInstant());
+    Assertions.assertNull(
+        new FSDecoder(
+                Value.newBuilder().setNullValue(com.google.protobuf.NullValue.NULL_VALUE).build())
+            .asInstant());
+    for (Value value :
+        List.of(
+            Value.newBuilder().setIntegerValue(0).build(),
+            Value.newBuilder().setStringValue("1970-01-01T00:00:00Z").build(),
+            Value.newBuilder().setBytesValue(Timestamp.getDefaultInstance().toByteString()).build(),
+            Value.getDefaultInstance())) {
+      Assertions.assertThrows(IllegalArgumentException.class, () -> new FSDecoder(value).asInstant());
+    }
+  }
+
+  @Test
+  public void testInvalidTimestamps() {
+    for (Timestamp timestamp :
+        List.of(
+            Timestamp.newBuilder().setSeconds(-62135596801L).build(),
+            Timestamp.newBuilder().setSeconds(253402300800L).build(),
+            Timestamp.newBuilder().setNanos(-1).build(),
+            Timestamp.newBuilder().setNanos(1000000000).build())) {
+      FSDecoder decoder =
+          new FSDecoder(Value.newBuilder().setTimestampValue(timestamp).build());
+      Assertions.assertThrows(IllegalArgumentException.class, decoder::asInstant);
+      Assertions.assertThrows(IllegalArgumentException.class, decoder::asInterface);
+    }
+  }
+
   @Test
   public void testDecode() {
     class TestCase {

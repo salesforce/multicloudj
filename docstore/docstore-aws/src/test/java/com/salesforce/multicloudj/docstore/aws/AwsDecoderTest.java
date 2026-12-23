@@ -2,6 +2,7 @@ package com.salesforce.multicloudj.docstore.aws;
 
 import com.google.protobuf.Timestamp;
 import com.salesforce.multicloudj.docstore.driver.codec.Codec;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -12,6 +13,13 @@ import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 public class AwsDecoderTest {
+  @Test
+  public void testInstantUnsupported() {
+    AwsDecoder decoder = new AwsDecoder(AttributeValue.builder().n("0").build());
+    Assertions.assertThrows(
+        UnsupportedOperationException.class, () -> Codec.decode(Instant.class, null, decoder));
+  }
+
   @Test
   public void testDecode() {
 
