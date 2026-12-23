@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.docstore.gcp;
 import com.google.firestore.v1.Value;
 import com.google.protobuf.Timestamp;
 import com.salesforce.multicloudj.docstore.driver.codec.Codec;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -12,6 +13,18 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class FSEncoderTest {
+  @Test
+  public void testInstantBounds() {
+    for (Instant instant :
+        List.of(
+            Instant.parse("0001-01-01T00:00:00Z").minusNanos(1),
+            Instant.parse("9999-12-31T23:59:59.999999999Z").plusNanos(1),
+            Instant.MIN,
+            Instant.MAX)) {
+      Assertions.assertThrows(IllegalArgumentException.class, () -> FSCodec.encodeValue(instant));
+    }
+  }
+
   @Test
   public void testEncode() {
     class TestCase {

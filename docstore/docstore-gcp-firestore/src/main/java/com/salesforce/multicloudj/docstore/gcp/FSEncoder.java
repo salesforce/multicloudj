@@ -4,7 +4,10 @@ import com.google.firestore.v1.ArrayValue;
 import com.google.firestore.v1.MapValue;
 import com.google.firestore.v1.Value;
 import com.google.protobuf.ByteString;
+import com.google.protobuf.Timestamp;
+import com.google.protobuf.util.Timestamps;
 import com.salesforce.multicloudj.docstore.driver.codec.Encoder;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -53,6 +56,13 @@ public class FSEncoder implements Encoder {
   @Override
   public void encodeBytes(byte[] bytes) {
     this.value = Value.newBuilder().setBytesValue(ByteString.copyFrom(bytes)).build();
+  }
+
+  @Override
+  public void encodeInstant(Instant value) {
+    Timestamp timestamp =
+        Timestamp.newBuilder().setSeconds(value.getEpochSecond()).setNanos(value.getNano()).build();
+    this.value = Value.newBuilder().setTimestampValue(Timestamps.checkValid(timestamp)).build();
   }
 
   @Override
