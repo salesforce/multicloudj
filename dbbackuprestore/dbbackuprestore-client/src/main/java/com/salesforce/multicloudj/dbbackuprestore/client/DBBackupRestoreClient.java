@@ -118,10 +118,10 @@ public class DBBackupRestoreClient implements AutoCloseable {
    * Submits an asynchronous restore job. Use the returned ID with {@link #getRestoreJob(String)}
    * to check its status.
    *
-   * <p><strong>Retry behavior varies by provider.</strong> A provider that cannot deduplicate
-   * submissions attempts this request only once, even when {@code maxAttempts} is greater than
-   * one. A timeout can occur after the provider accepts the job. If you receive no ID, check the
-   * destination and the provider's job history before submitting another request.
+   * <p>If the provider cannot deduplicate submissions, MultiCloudJ calls the provider SDK once.
+   * The underlying transport may still resend the request. A timeout can occur after the provider
+   * accepts the job. If you receive no ID, check the destination and the provider's job history
+   * before submitting another request.
    *
    * @param request the restore request containing restore configuration
    * @return the unique identifier of the restore operation for status tracking
@@ -185,11 +185,11 @@ public class DBBackupRestoreClient implements AutoCloseable {
     /**
      * Configures retries and timeouts for individual backup and restore requests.
      *
-     * <p>The provider SDK determines which errors are retryable for each operation.
-     * {@code maxAttempts} is an upper bound. If the SDK defines no retryable errors, the request
-     * is attempted once and only the configured timeouts apply. A provider may retry a status
-     * lookup but submit the restore only once. The submission timeout covers only the request
-     * to start the job. A caller-supplied SDK client keeps its own settings.
+     * <p>Retryable errors vary by provider and operation. {@code maxAttempts} limits attempts
+     * under the configured retry policy, including the initial attempt. A single attempt may
+     * involve multiple HTTP requests. A provider may retry a status lookup but submit the
+     * restore only once. The submission timeout covers only the request to start the job.
+     * A caller-supplied SDK client keeps its own settings.
      *
      * @param retryConfig the retry configuration, or {@code null} to use the provider's defaults
      * @return this builder

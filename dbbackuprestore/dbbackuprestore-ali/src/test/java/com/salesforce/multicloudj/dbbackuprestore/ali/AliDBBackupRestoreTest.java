@@ -43,6 +43,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -456,6 +457,30 @@ public class AliDBBackupRestoreTest {
         localHbr(429, 1, "{\"RestoreJobs\":{\"RestoreJob\":[{\"Status\":\"RUNNING\"}]}}").build();
     assertEquals(RestoreStatus.RESTORING, driver.getRestoreJob("r-1").getStatus());
     assertEquals(2, requests.get());
+  }
+
+  @Test
+  void testStatusLookupWithMissingJobList() throws Exception {
+    var driver = localHbr(200, 0, "{\"RestoreJobs\":{}}").build();
+    assertThrows(ResourceNotFoundException.class, () -> driver.getRestoreJob("r-1"));
+    assertEquals(1, requests.get());
+  }
+
+  @Test
+  void testStatusLookupWithNullJob() throws Exception {
+    var driver = localHbr(200, 0, "{\"RestoreJobs\":{\"RestoreJob\":[null]}}").build();
+    assertThrows(ResourceNotFoundException.class, () -> driver.getRestoreJob("r-1"));
+    assertEquals(1, requests.get());
+  }
+
+  @Test
+  void testInvalidRestoreTimestampIsMappedWithoutRetry() throws Exception {
+    String body = "{\"RestoreJobs\":{\"RestoreJob\":[{\"CreatedTime\":9223372036854775807}]}}";
+    var driver = localHbr(200, 0, body).build();
+    var failure = assertThrows(UnknownException.class, () -> driver.getRestoreJob("r-1"));
+    assertInstanceOf(DateTimeException.class, failure.getCause());
+    assertFalse(failure.isRetryable());
+    assertEquals(1, requests.get());
   }
 
   @Test

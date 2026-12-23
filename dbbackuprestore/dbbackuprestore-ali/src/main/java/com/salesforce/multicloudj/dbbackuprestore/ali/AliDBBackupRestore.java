@@ -27,6 +27,7 @@ import com.salesforce.multicloudj.dbbackuprestore.driver.BackupStatus;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Restore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreRequest;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreStatus;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,9 +40,10 @@ import java.util.concurrent.Callable;
  * <p>The HBR service manages TableStore backups through OTS (Open Table Service) snapshots. Backups
  * are created by HBR backup plans and can be restored using the CreateRestoreJob API.
  *
- * <p>Configured retries apply to snapshot and restore job lookups. CreateRestoreJob has no
- * idempotency token, so a lost response must not trigger another submission. Connection and read
- * timeouts apply separately. The total retry budget does not cancel an in-flight request.
+ * <p>Configured retries apply to snapshot and restore job lookups. Status-based retries require
+ * the SDK to expose the HTTP status. The driver calls CreateRestoreJob once because it has no
+ * idempotency token. Connection and read timeouts apply separately. The total retry budget does
+ * not cancel an in-flight request.
  *
  * @since 0.2.25
  */
@@ -187,15 +189,18 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
     request.setFilters(filters);
 
     DescribeRestoreJobs2Response response = read(() -> hbrClient.describeRestoreJobs2(request));
-    if (response.getBody() == null
-        || response.getBody().getRestoreJobs() == null
-        || response.getBody().getRestoreJobs().getRestoreJob().isEmpty()) {
+    var body = response == null ? null : response.getBody();
+    var restoreJobs = body == null ? null : body.getRestoreJobs();
+    var jobs = restoreJobs == null ? null : restoreJobs.getRestoreJob();
+    if (jobs == null || jobs.isEmpty() || jobs.get(0) == null) {
       throw new ResourceNotFoundException("Restore job not found: " + restoreId);
     }
 
-    DescribeRestoreJobs2ResponseBody.DescribeRestoreJobs2ResponseBodyRestoreJobsRestoreJob
-        restoreJob = response.getBody().getRestoreJobs().getRestoreJob().get(0);
-    return convertToRestore(restoreJob);
+    try {
+      return convertToRestore(jobs.get(0));
+    } catch (DateTimeException e) {
+      throw new UnknownException("Invalid timestamp for restore job " + restoreId, e, false);
+    }
   }
 
   @Override
