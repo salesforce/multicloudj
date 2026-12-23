@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/salesforce/multicloudj/compare/multicloudj-v0.5.1...multicloudj-v0.5.2) (2026-12-23)
+
+
+### DB Backup Restore
+
+* support retry configuration for AWS Backup and Firestore ([#825](https://github.com/salesforce/multicloudj/issues/825)) ([3b21f4f](https://github.com/salesforce/multicloudj/commit/3b21f4f5bcc4d5b14826c7b3292faec913c85b16))
+
 ## [0.5.1](https://github.com/salesforce/multicloudj/compare/multicloudj-v0.5.0...multicloudj-v0.5.1) (2026-12-22)
 
 
