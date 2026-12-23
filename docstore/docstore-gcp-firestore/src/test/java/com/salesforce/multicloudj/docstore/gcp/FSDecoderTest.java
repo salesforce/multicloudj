@@ -28,7 +28,8 @@ public class FSDecoderTest {
             Value.newBuilder().setStringValue("1970-01-01T00:00:00Z").build(),
             Value.newBuilder().setBytesValue(Timestamp.getDefaultInstance().toByteString()).build(),
             Value.getDefaultInstance())) {
-      Assertions.assertThrows(IllegalArgumentException.class, () -> new FSDecoder(value).asInstant());
+      Assertions.assertThrows(
+          IllegalArgumentException.class, () -> new FSDecoder(value).asInstant());
     }
   }
 
