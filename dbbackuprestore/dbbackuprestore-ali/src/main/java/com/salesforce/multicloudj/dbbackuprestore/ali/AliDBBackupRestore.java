@@ -199,6 +199,8 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
     try {
       return convertToRestore(jobs.get(0));
     } catch (DateTimeException e) {
+      // If an HBR timestamp falls outside Instant's range, preserve the SDK exception contract.
+      // Retrying the lookup cannot make the same timestamp valid.
       throw new UnknownException("Invalid timestamp for restore job " + restoreId, e, false);
     }
   }
