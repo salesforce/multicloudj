@@ -27,7 +27,6 @@ import com.salesforce.multicloudj.dbbackuprestore.driver.BackupStatus;
 import com.salesforce.multicloudj.dbbackuprestore.driver.Restore;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreRequest;
 import com.salesforce.multicloudj.dbbackuprestore.driver.RestoreStatus;
-import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -196,13 +195,7 @@ public class AliDBBackupRestore extends AbstractDBBackupRestore {
       throw new ResourceNotFoundException("Restore job not found: " + restoreId);
     }
 
-    try {
-      return convertToRestore(jobs.get(0));
-    } catch (DateTimeException e) {
-      // If an HBR timestamp falls outside Instant's range, preserve the SDK exception contract.
-      // Retrying the lookup cannot make the same timestamp valid.
-      throw new UnknownException("Invalid timestamp for restore job " + restoreId, e, false);
-    }
+    return convertToRestore(jobs.get(0));
   }
 
   @Override

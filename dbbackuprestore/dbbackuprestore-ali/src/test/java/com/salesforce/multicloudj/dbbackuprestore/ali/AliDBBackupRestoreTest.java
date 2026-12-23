@@ -474,12 +474,10 @@ public class AliDBBackupRestoreTest {
   }
 
   @Test
-  void testInvalidRestoreTimestampIsMappedWithoutRetry() throws Exception {
+  void testInvalidRestoreTimestampPropagatesWithoutRetry() throws Exception {
     String body = "{\"RestoreJobs\":{\"RestoreJob\":[{\"CreatedTime\":9223372036854775807}]}}";
     var driver = localHbr(200, 0, body).build();
-    var failure = assertThrows(UnknownException.class, () -> driver.getRestoreJob("r-1"));
-    assertInstanceOf(DateTimeException.class, failure.getCause());
-    assertFalse(failure.isRetryable());
+    assertThrows(DateTimeException.class, () -> driver.getRestoreJob("r-1"));
     assertEquals(1, requests.get());
   }
 
