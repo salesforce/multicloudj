@@ -53,12 +53,12 @@ import com.salesforce.multicloudj.kms.model.WrappingKeySpec;
 import com.salesforce.multicloudj.sts.model.CredentialsOverrider;
 import com.salesforce.multicloudj.sts.model.CredentialsType;
 import com.salesforce.multicloudj.sts.model.StsCredentials;
-import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.function.Predicate;
 
 /** Alibaba Cloud implementation of key management, backed by the KMS OpenAPI client. */
@@ -330,68 +330,17 @@ public class AliKms extends AbstractKms {
     }
   }
 
-  /** A call into the KMS client, whose methods declare the checked {@link Exception}. */
-  @FunctionalInterface
-  private interface KmsCall<T> {
-    T call() throws Exception;
-  }
-
-  private <T> T invoke(KmsCall<T> call) {
+  private <T> T invoke(Callable<T> call) {
     return invoke(call, AliKms::isRetryable);
   }
 
   /**
-   * Runs a client call through the {@link RetryExecutor}, retrying failures that {@code retryable}
-   * accepts with the attempts, backoff, equal jitter on exponential delays, and totalTimeout of
-   * the {@link RetryConfig}. Without a RetryConfig the call is attempted once, because the KMS
-   * client does not retry by default.
-   *
-   * <p>Once retries stop, the last failure propagates unchanged, including when an interrupt ends
-   * the wait for a retry; the executor restores the interrupt flag in that case.
+   * Unchecked failures propagate unchanged. Keep the original cause of checked exceptions for
+   * classification in {@link #mapException}.
    */
-  private <T> T invoke(KmsCall<T> call, Predicate<Throwable> retryable) {
+  private <T> T invoke(Callable<T> call, Predicate<Throwable> retryable) {
     try {
-      return retryExecutor.execute(
-          () -> {
-            try {
-              return invokeOnce(call);
-            } catch (RuntimeException e) {
-              throw new KmsFailure(e);
-            }
-          },
-          error -> error instanceof KmsFailure && retryable.test(error.getCause()));
-    } catch (KmsFailure e) {
-      throw e.failure;
-    } catch (IOException e) {
-      // The executor reports an interrupted wait with the last failure as the cause.
-      if (e.getCause() instanceof KmsFailure) {
-        throw ((KmsFailure) e.getCause()).failure;
-      }
-      throw new KmsCallException(e);
-    }
-  }
-
-  /**
-   * Carries a client failure through {@link RetryExecutor}, which only retries {@link
-   * IOException}; {@link #invoke} unwraps it before the failure reaches {@link #mapException}.
-   */
-  private static final class KmsFailure extends IOException {
-    private final RuntimeException failure;
-
-    KmsFailure(RuntimeException failure) {
-      super(failure);
-      this.failure = failure;
-    }
-  }
-
-  /**
-   * Runs a client call once. Unchecked failures, including {@link TeaException}, propagate
-   * unchanged; checked ones are wrapped with the original as the cause so that classification stays
-   * in {@link #mapException}.
-   */
-  private static <T> T invokeOnce(KmsCall<T> call) {
-    try {
-      return call.call();
+      return retryExecutor.executeCall(call, retryable);
     } catch (RuntimeException e) {
       throw e;
     } catch (Exception e) {
