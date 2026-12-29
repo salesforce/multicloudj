@@ -270,7 +270,7 @@ Legend: **Fixed + supplier** means a fixed `SESSION` override and a supplier are
 | Docstore | `DocStoreClient` | ❌ Ignored (Firestore) | ✅ Fixed + supplier | ✅ Fixed + supplier |
 | Pub/Sub | `TopicClient`, `SubscriptionClient` | ✅ Fixed + supplier | ✅ Fixed + supplier | ✅ Fixed + supplier |
 | KMS | `KmsClient` | ✅ Fixed + supplier | ✅ Fixed + supplier | ✅ Fixed + supplier |
-| IAM | `IamClient` | ❌ Ignored | ✅ Fixed + supplier | N/A (no module) |
+| IAM | `IamClient` | ❌ Ignored | ✅ Fixed + supplier | ✅ Fixed + supplier |
 | Container Registry | `ContainerRegistryClient` | ✅ Fixed + supplier | ✅ Fixed + supplier | N/A (no module) |
 | STS | `StsClient`, `StsVerifier` | No overrider | No overrider | No overrider |
 | STS | `StsUtilities` | ❌ Supplier rejected, fixed ignored | ✅ Fixed + supplier | ✅ Fixed + supplier |
@@ -286,7 +286,7 @@ Columns are `ASSUME_ROLE` (AR) and `ASSUME_ROLE_WEB_IDENTITY` (WI) for each prov
 | Docstore | `DocStoreClient` | ❌ Ignored (Firestore) | ❌ Ignored (Firestore) | ✅ Supported | ✅ Supported | ❌ Not supported | ❌ Not supported |
 | Pub/Sub | `TopicClient`, `SubscriptionClient` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | ❌ Rejected with `UnSupportedOperationException` | ❌ Rejected with `UnSupportedOperationException` |
 | KMS | `KmsClient` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | ❌ Rejected with `UnSupportedOperationException` | ❌ Rejected with `UnSupportedOperationException` |
-| IAM | `IamClient` | ❌ Ignored | ❌ Ignored | ✅ Supported | ✅ Supported | N/A (no module) | N/A (no module) |
+| IAM | `IamClient` | ❌ Ignored | ❌ Ignored | ✅ Supported | ✅ Supported | ❌ Rejected with `UnSupportedOperationException` | ❌ Rejected with `UnSupportedOperationException` |
 | Container Registry | `ContainerRegistryClient` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Supported | N/A (no module) | N/A (no module) |
 | STS | `StsClient`, `StsVerifier` | No overrider | No overrider | No overrider | No overrider | No overrider | No overrider |
 | STS | `StsUtilities` | Only `role` is used (impersonation); other fields unused | Only `role` is used (impersonation); other fields unused | ❌ Not supported | ❌ Not supported | ❌ Not supported | ❌ Not supported |

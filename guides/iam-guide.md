@@ -6,7 +6,7 @@ parent: Usage Guides
 ---
 # IAM
 
-The `IamClient` class in the `multicloudj` library provides a comprehensive, cloud-agnostic interface to interact with Identity and Access Management services like AWS IAM and GCP IAM.
+The `IamClient` class in the `multicloudj` library provides a comprehensive, cloud-agnostic interface to interact with Identity and Access Management services like AWS IAM, GCP IAM and Alibaba Cloud RAM.
 
 This client enables creating and managing identities (roles, service accounts), attaching and managing inline policies, and configuring trust relationships across multiple cloud providers with a consistent API.
 
@@ -18,21 +18,21 @@ This client enables creating and managing identities (roles, service accounts), 
 
 | Feature Name | GCP              | AWS | ALI | Comments |
 |--------------|------------------|-----|-----|----------|
-| **Create Identity** | ✅ Supported      | ✅ Supported | 📅 In Roadmap | Create roles/service accounts with optional trust and options |
-| **Get Identity** | ✅ Supported      | ✅ Supported | 📅 In Roadmap | Retrieve identity metadata (ARN, email, or roleId) |
-| **Delete Identity** | ✅ Supported      | ✅ Supported | 📅 In Roadmap | Remove an identity from the cloud provider |
-| **Attach Inline Policy** | ✅ Supported | ✅ Supported | 📅 In Roadmap | Attach a policy document to an identity |
-| **Get Attached Policies** | ✅ Supported      | ✅ Supported | 📅 In Roadmap | List inline policies attached to an identity |
-| **Get Inline Policy Details** | ✅ Supported      | ✅ Supported | 📅 In Roadmap | Retrieve policy document details |
-| **Remove Policy** | ✅ Supported      | ✅ Supported | 📅 In Roadmap | Remove an inline policy from an identity |
+| **Create Identity** | ✅ Supported      | ✅ Supported | ✅ Supported | Create roles/service accounts with optional trust and options |
+| **Get Identity** | ✅ Supported      | ✅ Supported | ✅ Supported | Retrieve identity metadata (ARN, email, or roleId) |
+| **Delete Identity** | ✅ Supported      | ✅ Supported | ✅ Supported | Remove an identity from the cloud provider |
+| **Attach Inline Policy** | ✅ Supported | ✅ Supported | ✅ Supported | Attach a policy document to an identity |
+| **Get Attached Policies** | ✅ Supported      | ✅ Supported | ✅ Supported | List inline policies attached to an identity |
+| **Get Inline Policy Details** | ✅ Supported      | ✅ Supported | ✅ Supported | Retrieve policy document details |
+| **Remove Policy** | ✅ Supported      | ✅ Supported | ✅ Supported | Remove an inline policy from an identity |
 
 ### Configuration Options
 
 | Configuration | GCP | AWS | ALI | Comments |
 |---------------|-----|-----|-----|----------|
-| **Trust Configuration** | ✅ Supported | ✅ Supported | 📅 In Roadmap | Principals and conditions for assume/impersonate |
-| **Endpoint Override** | ✅ Supported | ✅ Supported | 📅 In Roadmap | Custom endpoint configuration |
-| **Credentials Override** | ✅ Supported | ✅ Supported | 📅 In Roadmap | Custom credential providers via STS |
+| **Trust Configuration** | ✅ Supported | ✅ Supported | ✅ Supported | Principals and conditions for assume/impersonate |
+| **Endpoint Override** | ✅ Supported | ✅ Supported | ✅ Supported | Custom endpoint configuration |
+| **Credentials Override** | ✅ Supported | ✅ Supported | ✅ Supported | Custom credential providers via STS |
 
 ### Provider IDs
 
@@ -40,8 +40,7 @@ This client enables creating and managing identities (roles, service accounts), 
 |----------|-------------|
 | AWS | `aws` |
 | GCP (Google Cloud Platform) | `gcp` |
-
-> Alibaba Cloud RAM is not yet implemented for IAM. There is currently no `iam-ali` module, so only the `aws` and `gcp` provider IDs are available.
+| Alibaba Cloud (RAM) | `ali` |
 
 ---
 
@@ -57,6 +56,16 @@ This client enables creating and managing identities (roles, service accounts), 
 - Attach policy: the policy principal is the IAM member (e.g. `serviceAccount:...`); policy actions are GCP role names (e.g. `roles/storage.objectViewer`). Get inline policy details: `roleName` is required; `policyName` is not used.
 - Remove policy: `policyName` is the role name to remove.
 
+**Alibaba Cloud (RAM)**
+- Tenant ID is the Alibaba Cloud account ID. It is required by the client but only `createIdentity` uses it, as the account in the default trust principal.
+- Region is optional: RAM is a global service and has no regional endpoints, so `withRegion` does not change the endpoint (the default endpoint is `ram.aliyuncs.com`).
+- `createIdentity` ignores `path` and `permissionBoundary` without error or warning, so no permission boundary is in effect. Do not rely on one.
+- RAM has no inline role policies. Each inline policy is emulated by one RAM custom policy attached to the role, named `mcj-<hash>-<policy name>` and proved to be ours by ownership tags. Because ownership rests on tags, do not grant the RAM tagging permissions to identities that must not forge or strip it.
+- Limits surface as errors: RAM limits the number of custom policies per role (10 at the time of writing, shared with other custom policies), and exceeding it throws `ResourceExhaustedException`. RAM policy names are case-insensitive, so attaching `foo` when `Foo` exists throws `ResourceConflictException`; use consistent casing. Overwriting with a different document also conflicts while another role, user or group uses the policy.
+- Portable actions, resources and conditions that RAM cannot represent are rejected with `InvalidArgumentException`. The OSS actions for versioned reads, tagging and multipart uploads are neither granted by an Allow nor blocked by a Deny, unless the Deny uses the storage wildcard (`StorageActions.ALL`). `IamActions.PUT_ROLE_POLICY` is an escalation-class permission, so grant it sparingly.
+- Removing a policy that another entity still uses detaches it from the role, keeps it, and then throws `ResourceConflictException`. A permission failure part-way through leaves the policy detached but still present.
+- `deleteIdentity` throws `ResourceConflictException`, before any change, if an attached policy is not managed by this provider. Otherwise it removes the owned policies one at a time, stops at the first failure without rolling back, and then deletes the role.
+
 ---
 
 ## Creating the Client
@@ -69,7 +78,7 @@ IamClient iamClient = IamClient.builder("aws")
     .build();
 ```
 
-Use the appropriate provider ID: `"aws"` or `"gcp"`. The client implements `AutoCloseable`; use try-with-resources or call `close()` when done.
+Use the appropriate provider ID: `"aws"`, `"gcp"` or `"ali"`. The client implements `AutoCloseable`; use try-with-resources or call `close()` when done.
 
 You can also override the endpoint or supply custom credentials:
 
@@ -136,6 +145,8 @@ String identityId = iamClient.createIdentity(
 );
 ```
 
+If an identity with the same name already exists, `createIdentity` does not fail and returns the existing identifier. On AWS and Alibaba Cloud it updates the existing role and replaces its trust policy, without checking who created it. On GCP the service account is left as is and the trusted principals are added as bindings, never removed.
+
 ### Getting Identity Metadata
 
 ```java
@@ -158,6 +169,7 @@ A policy document is composed of one or more `Statement` objects. Each statement
 
 ```java
 PolicyDocument policy = PolicyDocument.builder()
+    .name("StorageAccess")
     .version("2012-10-17")
     .statement(Statement.builder()
         .sid("StorageAccess")
