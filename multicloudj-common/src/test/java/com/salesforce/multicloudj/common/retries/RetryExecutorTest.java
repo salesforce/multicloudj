@@ -13,6 +13,7 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,6 +100,119 @@ class RetryExecutorTest {
       }
       return (String) outcome;
     };
+  }
+
+  private Callable<String> failThenSucceed(Exception... failures) {
+    return () -> {
+      int index = attempts.getAndIncrement();
+      if (index < failures.length) {
+        throw failures[index];
+      }
+      return "ok";
+    };
+  }
+
+  @Test
+  void testExecute_RuntimeFailureBypassesIoPolicy() {
+    RuntimeException failure = new IllegalStateException();
+    RetryExecutor.Attempt<String> operation =
+        () -> {
+          attempts.incrementAndGet();
+          throw failure;
+        };
+
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () -> executor(FIXED_CONFIG).execute(operation, new TestPolicy(true, 0L)));
+    assertSame(failure, thrown);
+    assertEquals(1, attempts.get());
+  }
+
+  @Test
+  void testExecuteCall_RetriesOriginalCheckedAndRuntimeFailures() throws Exception {
+    Exception checked = new Exception("checked");
+    RuntimeException runtime = new IllegalStateException("runtime");
+    String result =
+        executor(FIXED_CONFIG)
+            .executeCall(failThenSucceed(checked, runtime), e -> e == checked || e == runtime);
+
+    assertEquals("ok", result);
+    assertEquals(3, attempts.get());
+    assertEquals(List.of(50L, 50L), sleeps);
+  }
+
+  @Test
+  void testExecuteCall_ExhaustionRethrowsLastCheckedFailure() {
+    Exception last = new Exception("last");
+    Callable<String> call = failThenSucceed(new Exception(), new Exception(), last);
+
+    Exception thrown =
+        assertThrows(Exception.class, () -> executor(FIXED_CONFIG).executeCall(call, e -> true));
+    assertSame(last, thrown);
+    assertEquals(3, attempts.get());
+  }
+
+  @Test
+  void testExecuteCall_RejectsNonRetryableRuntimeFailure() {
+    IllegalArgumentException failure = new IllegalArgumentException();
+    IllegalArgumentException thrown =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> executor(FIXED_CONFIG).executeCall(failThenSucceed(failure), e -> false));
+    assertSame(failure, thrown);
+    assertEquals(1, attempts.get());
+  }
+
+  @Test
+  void testExecuteCall_NoConfigRunsOnce() {
+    Exception failure = new Exception();
+    Exception thrown =
+        assertThrows(
+            Exception.class, () -> executor(null).executeCall(failThenSucceed(failure), e -> true));
+    assertSame(failure, thrown);
+    assertEquals(1, attempts.get());
+  }
+
+  @Test
+  void testExecuteCall_InterruptedBackoffPreservesLastFailureAndInterruptFlag() {
+    RetryExecutor interrupted =
+        new RetryExecutor(
+            FIXED_CONFIG,
+            millis -> {
+              throw new InterruptedException();
+            },
+            now::get);
+    RuntimeException failure = new RuntimeException();
+
+    try {
+      RuntimeException thrown =
+          assertThrows(
+              RuntimeException.class,
+              () -> interrupted.executeCall(failThenSucceed(failure), e -> true));
+      assertSame(failure, thrown);
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+    assertEquals(1, attempts.get());
+  }
+
+  @Test
+  void testExecuteCall_InterruptedOperationStopsWithoutRetry() {
+    InterruptedException failure = new InterruptedException();
+    try {
+      InterruptedException thrown =
+          assertThrows(
+              InterruptedException.class,
+              () -> executor(FIXED_CONFIG).executeCall(failThenSucceed(failure), e -> true));
+      assertSame(failure, thrown);
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+    assertEquals(1, attempts.get());
+    assertTrue(sleeps.isEmpty());
   }
 
   @Test
