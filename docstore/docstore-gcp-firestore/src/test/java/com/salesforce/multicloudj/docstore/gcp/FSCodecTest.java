@@ -2,6 +2,8 @@ package com.salesforce.multicloudj.docstore.gcp;
 
 import com.google.firestore.v1.Document;
 import com.google.firestore.v1.Value;
+import com.salesforce.multicloudj.docstore.driver.codec.Codec;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -10,6 +12,64 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class FSCodecTest {
+  public static class InstantDocument {
+    public Instant timestamp;
+    public Map<String, Object> nested;
+    public List<Object> values;
+  }
+
+  @Test
+  public void testInstantRoundTrips() {
+    for (Instant instant :
+        List.of(
+            Instant.EPOCH,
+            Instant.ofEpochSecond(-1, 123456789),
+            Instant.parse("0001-01-01T00:00:00Z"),
+            Instant.parse("9999-12-31T23:59:59.999999999Z"))) {
+      Value encoded = FSCodec.encodeValue(instant);
+      Assertions.assertEquals(Value.ValueTypeCase.TIMESTAMP_VALUE, encoded.getValueTypeCase());
+      Assertions.assertEquals(instant.getEpochSecond(), encoded.getTimestampValue().getSeconds());
+      Assertions.assertEquals(instant.getNano(), encoded.getTimestampValue().getNanos());
+      Assertions.assertEquals(instant, Codec.decode(Instant.class, null, new FSDecoder(encoded)));
+      Assertions.assertEquals(instant, Codec.decode(Object.class, null, new FSDecoder(encoded)));
+
+      InstantDocument source = new InstantDocument();
+      source.timestamp = instant;
+      source.nested = Map.of("timestamp", instant);
+      source.values = Arrays.asList(instant, null, Map.of("timestamp", instant));
+      Document wire =
+          Document.newBuilder()
+              .putAllFields(
+                  FSCodec.encodeDoc(
+                      new com.salesforce.multicloudj.docstore.driver.Document(source)))
+              .build();
+      InstantDocument target = new InstantDocument();
+      FSCodec.decodeDoc(
+          wire, new com.salesforce.multicloudj.docstore.driver.Document(target), null);
+      Assertions.assertEquals(instant, target.timestamp);
+      Assertions.assertEquals(source.nested, target.nested);
+      Assertions.assertEquals(source.values, target.values);
+      Map<String, Object> untyped = new HashMap<>();
+      FSCodec.decodeDoc(
+          wire, new com.salesforce.multicloudj.docstore.driver.Document(untyped), null);
+      Assertions.assertEquals(instant, untyped.get("timestamp"));
+      Assertions.assertEquals(source.nested, untyped.get("nested"));
+      Assertions.assertEquals(source.values, untyped.get("values"));
+    }
+  }
+
+  @Test
+  public void testNullInstantField() {
+    InstantDocument target = new InstantDocument();
+    target.timestamp = Instant.EPOCH;
+    FSCodec.decodeDoc(
+        Document.newBuilder().putFields("timestamp", nullValue).build(),
+        new com.salesforce.multicloudj.docstore.driver.Document(target),
+        null);
+    Assertions.assertNull(target.timestamp);
+    Assertions.assertEquals(nullValue, FSCodec.encodeValue(null));
+  }
+
   static Value nullValue =
       Value.newBuilder().setNullValue(com.google.protobuf.NullValue.NULL_VALUE).build();
 

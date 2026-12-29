@@ -1,9 +1,12 @@
 package com.salesforce.multicloudj.docstore.gcp;
 
 import com.google.firestore.v1.Value;
+import com.google.protobuf.Timestamp;
+import com.google.protobuf.util.Timestamps;
 import com.salesforce.multicloudj.docstore.driver.codec.Decoder;
 import com.salesforce.multicloudj.docstore.driver.codec.ListDecoderCallback;
 import com.salesforce.multicloudj.docstore.driver.codec.MapDecoderCallback;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -85,6 +88,18 @@ public class FSDecoder implements Decoder {
   }
 
   @Override
+  public Instant asInstant() {
+    if (asNull()) {
+      return null;
+    }
+    if (value.getValueTypeCase() != Value.ValueTypeCase.TIMESTAMP_VALUE) {
+      throw new IllegalArgumentException("Value is not a timestamp");
+    }
+    Timestamp timestamp = Timestamps.checkValid(value.getTimestampValue());
+    return Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
+  }
+
+  @Override
   public Boolean asBool() {
     if (value == null || value.getValueTypeCase() == Value.ValueTypeCase.NULL_VALUE) {
       return null;
@@ -163,6 +178,8 @@ public class FSDecoder implements Decoder {
         return value.getStringValue();
       case BYTES_VALUE:
         return value.getBytesValue().toByteArray();
+      case TIMESTAMP_VALUE:
+        return new FSDecoder(value).asInstant();
       case ARRAY_VALUE:
         List<Object> list = new ArrayList<>();
         for (Value item : value.getArrayValue().getValuesList()) {

@@ -10,6 +10,7 @@ import com.salesforce.multicloudj.docstore.driver.codec.MapDecoderCallback;
 import com.salesforce.multicloudj.docstore.driver.testtypes.Book;
 import com.salesforce.multicloudj.docstore.driver.testtypes.Person;
 import java.lang.reflect.Array;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -22,6 +23,28 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 public class CodecTest {
+  @Test
+  public void testInstantDispatch() {
+    Instant instant = Instant.ofEpochSecond(-1, 123456789);
+    TestEncoder encoder =
+        new TestEncoder() {
+          @Override
+          public void encodeInstant(Instant value) {
+            encodeString(value.toString());
+          }
+        };
+    Codec.encode(instant, encoder);
+    Assertions.assertEquals(instant.toString(), encoder.getVal());
+    Decoder decoder =
+        new TestDecoder(instant) {
+          @Override
+          public Instant asInstant() {
+            return instant;
+          }
+        };
+    Assertions.assertEquals(instant, Codec.decode(Instant.class, null, decoder));
+  }
+
   @Test
   public void testEncode() throws Exception {
 

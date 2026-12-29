@@ -3,6 +3,7 @@ package com.salesforce.multicloudj.docstore.aws;
 import com.google.protobuf.Timestamp;
 import com.salesforce.multicloudj.docstore.driver.FieldCache;
 import com.salesforce.multicloudj.docstore.driver.codec.Codec;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -15,6 +16,12 @@ import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 public class AwsEncoderTest {
+  @Test
+  public void testInstantUnsupported() {
+    Assertions.assertThrows(
+        UnsupportedOperationException.class, () -> Codec.encode(Instant.EPOCH, new AwsEncoder()));
+  }
+
   @Test
   public void testEncode() throws Exception {
 
