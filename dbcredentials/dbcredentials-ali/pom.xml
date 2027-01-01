@@ -18,7 +18,7 @@
         <dependency>
             <groupId>com.aliyun</groupId>
             <artifactId>credentials-java</artifactId>
-            <version>1.0.2</version>
+            <version>1.0.9</version>
         </dependency>
         <dependency>
             <groupId>com.aliyun</groupId>
@@ -28,22 +28,22 @@
         <dependency>
             <groupId>com.aliyun</groupId>
             <artifactId>tea-openapi</artifactId>
-            <version>0.3.11</version>
+            <version>0.3.22</version>
         </dependency>
         <dependency>
             <groupId>com.aliyun</groupId>
             <artifactId>tea-util</artifactId>
-            <version>0.2.26</version>
+            <version>0.2.29</version>
         </dependency>
         <dependency>
             <groupId>com.aliyun</groupId>
             <artifactId>openapiutil</artifactId>
-            <version>0.2.2</version>
+            <version>0.2.6</version>
         </dependency>
         <dependency>
             <groupId>com.aliyun</groupId>
             <artifactId>tea</artifactId>
-            <version>1.4.1</version>
+            <version>1.4.3</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
